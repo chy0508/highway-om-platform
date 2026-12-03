@@ -17,6 +17,7 @@
   }
 
   function preset(twin, name) {
+    if (twin.mode === 'room') return TwinRoom.overviewPose(twin.camera.aspect, name);
     const options = {
       macro: {
         overview: () => pose(0, 4, 0, fitRadius(twin, 450, 280), .50, .94),
@@ -35,12 +36,6 @@
         top: () => pose(0, 0, 0, fitRadius(twin, 132, 95), 0, .22),
         side: () => pose(0, 1, 0, fitRadius(twin, 111, 95), .06, 1.24),
         close: () => pose(-45, -.7, 0, 25, -1.45, 1.52)
-      },
-      room: {
-        overview: () => pose(0, 1, 0, fitRadius(twin, 63, 35), .38, .87),
-        top: () => pose(0, 1, 0, fitRadius(twin, 57, 36), 0, .22),
-        side: () => pose(0, 2, 0, fitRadius(twin, 57, 35), .13, 1.22),
-        close: () => pose(-7, 1.4, -4, 13, -.98, 1.50)
       }
     };
     return options[twin.mode]?.[name]?.();
@@ -68,10 +63,10 @@
       step(4400, pose(69, -.4, 0, 26, -1.45, 1.49))
     ],
     room: [
-      step(3500, pose(-18, 1.5, 7, 15, -.86, 1.43)),
-      step(4400, pose(-10, 1.6, -2, 14, -.60, 1.48)),
-      step(4400, pose(7, 1.65, -4, 15, -.98, 1.48)),
-      step(4400, pose(19, 1.6, -7, 16, -1.25, 1.45))
+      step(3500, pose(-10, 1.5, -7.05, 10.8, -1.23, 1.39)),
+      step(4200, pose(-4.3, 1.5, 1.15, 11.9, -.82, 1.26)),
+      step(4400, pose(16.1, 1.8, -8.4, 11.3, -.49, 1.18)),
+      step(4400, pose(16.8, 1.55, 5.13, 10.4, .41, 1.21))
     ]
   };
 
@@ -135,6 +130,7 @@
 
   prototype.startTour = function (onState) {
     if (!supportsCamera(this) || !routes[this.mode]) return false;
+    if (this.roomModel && this.roomModel.view.level !== 'room') this.setRoomView('room');
     const existing = tours.get(this);
     if (existing?.state === 'playing') return false;
     if (existing) {
@@ -188,6 +184,7 @@
     }
     const view = preset(this, name);
     if (!view) return false;
+    if (this.roomModel && this.roomModel.view.level !== 'room') this.setRoomView('room');
     this.stopTour();
     view.theta = nearestAngle(this.sph.theta, view.theta);
     applyView(this, view);

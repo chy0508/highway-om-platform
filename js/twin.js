@@ -77,26 +77,24 @@
     const t = new THREE.CanvasTexture(c); t.minFilter = THREE.LinearFilter;
     return t;
   }
-  function vmsTexture(lines, accent) {
-    const c = document.createElement('canvas'); c.width = 512; c.height = 192;
-    const g = c.getContext('2d');
-    g.fillStyle = '#04140a'; g.fillRect(0, 0, 512, 192);
-    g.strokeStyle = '#123a24'; g.lineWidth = 6; g.strokeRect(3, 3, 506, 186);
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = '700 52px "Microsoft YaHei"';
-    g.fillStyle = accent || '#39ff8e';
-    g.shadowColor = accent || '#39ff8e'; g.shadowBlur = 18;
-    g.fillText(lines[0] || '', 256, 62);
-    g.font = '600 40px "Microsoft YaHei"';
-    g.fillStyle = '#ffd24a'; g.shadowColor = '#ffd24a';
-    g.fillText(lines[1] || '', 256, 132);
-    const t = new THREE.CanvasTexture(c); t.minFilter = THREE.LinearFilter;
-    return t;
-  }
-
   /* 共享几何/材质缓存（复用，避免重复创建） */
   const GEO = {};
   function geo(key, make) { if (!GEO[key]) GEO[key] = make(); return GEO[key]; }
+
+  const SECTION_BACKDROP = 0x0a1424;
+  function sectionDraftingSurface(three, scene, size, depth, elevation) {
+    // 底板采用洞内网格的色调，避免设施照明改变外部背景。
+    const ground = new three.Mesh(new three.PlaneGeometry(size, depth),
+      new three.MeshBasicMaterial({ color: new three.Color(0x364c69).convertSRGBToLinear() }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = elevation;
+    const grid = new three.GridHelper(size, size / 10, 0x14335c, 0x0e2544);
+    grid.position.y = elevation + .1;
+    grid.material.transparent = true;
+    grid.material.opacity = .4;
+    scene.add(ground, grid);
+    return [ground, grid];
+  }
 
   class Twin {
     constructor(el, opts) {
@@ -110,7 +108,7 @@
       this.labelsOn = true;
       this.traffic = this.mode === 'macro' ? 26 : 30;
       this.fogAmt = 0.5;
-      this.pickables = []; this.pulses = []; this.spinners = []; this.trails = [];
+      this.pickables = []; this.pulses = []; this.spinners = [];
       this.labelSprites = []; this.equipGroups = {}; this.nightMats = []; this.dayLights = []; this.nightLights = [];
       this.clock = new THREE.Clock();
       this.lastInteract = 0;
@@ -131,9 +129,10 @@
       this.scene = new THREE.Scene();
       this.camera = new THREE.PerspectiveCamera(50, W / H, 0.5, 2600);
       const M = this.mode;
-      this.target = new THREE.Vector3(0, M === 'macro' ? 4 : M === 'room' ? 1.3 : 0, M === 'room' ? -4 : 0);
+      const roomPose = M === 'room' ? TwinRoom.overviewPose(this.camera.aspect) : null;
+      this.target = new THREE.Vector3(roomPose?.x ?? 0, roomPose?.y ?? (M === 'macro' ? 4 : 0), roomPose?.z ?? 0);
       this.targetGoal = this.target.clone();
-      const preset = M === 'macro' ? { r: macroOverviewRadius(this.camera.aspect), theta: 0.5, phi: 0.94 } : M === 'road' ? { r: 120, theta: 0.35, phi: 1.12 } : M === 'room' ? { r: 16, theta: 0.02, phi: 1.5 } : { r: 120, theta: 0.85, phi: 1.05 };
+      const preset = roomPose || (M === 'macro' ? { r: macroOverviewRadius(this.camera.aspect), theta: 0.5, phi: 0.94 } : M === 'road' ? { r: 120, theta: 0.35, phi: 1.12 } : { r: 120, theta: 0.85, phi: 1.05 });
       this.sph = Object.assign({}, preset); this.goal = Object.assign({}, preset);
       this.rMin = M === 'macro' ? 40 : M === 'room' ? 6 : 14; this.rMax = M === 'macro' ? Math.max(720, preset.r * 1.2) : M === 'room' ? 140 : 300;
       this.buildLights();
@@ -169,7 +168,7 @@
         this.rim.intensity = day ? 0.35 : 0.5;
         this.amb.intensity = day ? 0.5 : 0.4;
       } else if (M === 'road') {
-        this.scene.background = new THREE.Color(day ? (this.detailLandscape?.visible ? 0xb2c9da : 0x8fb8d8) : 0x050d1e);
+        this.scene.background = new THREE.Color(day && this.detailLandscape?.visible ? 0xb2c9da : SECTION_BACKDROP);
         this.hemi.intensity = day ? 0.9 : 0.22;
         this.hemi.color.set(day ? 0xbfd9ff : 0x24406e);
         this.hemi.groundColor.set(day ? 0x6b6b60 : 0x060d18);
@@ -178,14 +177,14 @@
         this.rim.intensity = day ? 0.3 : 0.55;
         this.amb.intensity = day ? 0.5 : 0.42;
       } else if (M === 'room') {
-        this.scene.background = new THREE.Color(0x0a1019);
+        this.scene.background = new THREE.Color(SECTION_BACKDROP);
         this.hemi.intensity = 0.55; this.hemi.color.set(0x9fb8d8); this.hemi.groundColor.set(0x333a42);
         this.sun.intensity = 0.12; this.rim.intensity = 0.25; this.rim.color.set(0x7fb0ff);
         this.amb.intensity = 0.55;
         if (this.roomLightLevel != null) this.applyRoomLight();
       } else {
         const outdoor = day && this.detailLandscape?.visible;
-        this.scene.background = new THREE.Color(outdoor ? 0xb2c9da : 0x0a1424);
+        this.scene.background = new THREE.Color(outdoor ? 0xb2c9da : SECTION_BACKDROP);
         this.hemi.intensity = outdoor ? 0.69 : 0.4;
         this.sun.intensity = outdoor ? 0.8 : 0.25;
         this.amb.intensity = 0.55;
@@ -194,14 +193,12 @@
       this.nightMats.forEach(m => { m.emissiveIntensity = day ? m.userData.dayI : m.userData.nightI; });
       if (this.windowMesh) this.windowMesh.visible = !day;
       if (this.starPoints) this.starPoints.visible = !day || (M !== 'macro' && !this.detailLandscape?.visible);
-      if (this.streetHeads) this.streetHeads.forEach(h => { h.material.emissiveIntensity = day ? 0.15 : 1.6; });
       if (this.streetLights) this.streetLights.forEach(l => { l.intensity = day ? 0 : l.userData.ni; });
-      this.trails.forEach(tr => { tr.mesh.material.opacity = day ? 0.5 : 0.95; });
     }
     applyFog() {
       const M = this.mode;
       const base = this.detailLandscape?.visible ? (M === 'road' ? [224, 580] : [175, 530]) :
-        M === 'macro' ? [420, 1100] : M === 'road' ? [120, 420] : M === 'room' ? [45, 150] : [90, 320];
+        M === 'macro' ? [420, 1100] : M === 'road' ? [120, 420] : M === 'room' ? [98, 260] : [90, 320];
       const f = 1.6 - this.fogAmt * 1.2; // 0→1.6(清) 1→0.4(浓)
       const col = this.scene.background;
       this.scene.fog = new THREE.Fog(col.getHex(), base[0] * f, base[1] * f);
@@ -453,37 +450,16 @@
       const S = this.scene;
       const L = 260, HALF = L / 2;
       const rs = ROAD_SCENES.find(x => x.id === this.sceneKey) || ROAD_SCENES[1];
-      // 地面 + 网格
-      const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 300), new THREE.MeshStandardMaterial({ color: 0x0a1424, roughness: 1 }));
-      ground.rotation.x = -Math.PI / 2; ground.position.y = -6; S.add(ground);
-      const grid = new THREE.GridHelper(600, 60, 0x14335c, 0x0e2544);
-      grid.position.y = -5.9; grid.material.transparent = true; grid.material.opacity = 0.35; S.add(grid);
-      // 星空
-      const starGeo = new THREE.BufferGeometry(); const sp = []; const rr = D.rng('roadstars');
-      for (let i = 0; i < 300; i++) { const a = rr() * Math.PI * 2, e = rr() * Math.PI * 0.4, rad = 500 + rr() * 200; sp.push(rad * Math.cos(a) * Math.cos(e), 80 + rad * Math.sin(e) * 0.5, rad * Math.sin(a) * Math.cos(e)); }
-      starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
-      this.starPoints = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0x9fc4e8, size: 1.5, sizeAttenuation: false, transparent: true, opacity: 0.7 }));
-      S.add(this.starPoints);
-      // 周边建筑剪影
-      const bGeo = geo('rb', () => new THREE.BoxGeometry(12, 1, 12));
-      const bMat = new THREE.MeshStandardMaterial({ color: 0x101c30, roughness: 0.9 });
-      const bn = 40; const bs = new THREE.InstancedMesh(bGeo, bMat, bn);
-      const m4 = new THREE.Matrix4(); const q = new THREE.Quaternion(); const sc = new THREE.Vector3(); const pv = new THREE.Vector3();
-      const rb = D.rng('roadb');
-      for (let i = 0; i < bn; i++) {
-        const side = i % 2 ? 1 : -1;
-        const x = -HALF + rb() * L, z = side * (30 + rb() * 60);
-        const h = 10 + rb() * 26;
-        pv.set(x, h / 2 - 6, z); sc.set(1, h, 1); q.identity(); m4.compose(pv, q, sc); bs.setMatrixAt(i, m4);
-      }
-      S.add(bs);
-      this.detailDraftingSurface = [ground, grid, bs];
+      this.detailDraftingSurface = sectionDraftingSurface(THREE, S, 600, 300, -6);
+      const m4 = new THREE.Matrix4();
       // 高架桥面 + 桥墩
       const deck = new THREE.Mesh(new THREE.BoxGeometry(L, 1.2, 24), new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.95 }));
       deck.position.y = -0.6; S.add(deck);
       const pierGeo = geo('rpier', () => new THREE.BoxGeometry(2.6, 6, 2.6));
       const piers = new THREE.InstancedMesh(pierGeo, new THREE.MeshStandardMaterial({ color: 0x6f747c, roughness: 0.9 }), 14);
-      for (let i = 0; i < 14; i++) { pv.set(-HALF + 8 + i * 19, -3.6, 0); sc.set(1, 1, 1); q.identity(); m4.compose(pv, q, sc); piers.setMatrixAt(i, m4); }
+      for (let i = 0; i < 14; i++) {
+        piers.setMatrixAt(i, m4.makeTranslation(-HALF + 8 + i * 19, -3.6, 0));
+      }
       S.add(piers);
       // 混凝土护栏（浅灰，两侧）
       [-12, 12].forEach(z => {
@@ -493,7 +469,6 @@
       // 车道虚线（实例化）
       const dashGeo = geo('rdash', () => new THREE.BoxGeometry(3, 0.06, 0.22));
       const dashMat = new THREE.MeshBasicMaterial({ color: 0xe8eef5, transparent: true, opacity: 0.85 });
-      const lanesA = [-2.4, -6, -9.6], lanesB = [2.4, 6, 9.6];
       const dashCount = 4 * 40;
       const dashes = new THREE.InstancedMesh(dashGeo, dashMat, dashCount);
       let di = 0;
@@ -506,98 +481,47 @@
         const line = new THREE.Mesh(new THREE.BoxGeometry(L, 0.06, 0.18), new THREE.MeshBasicMaterial({ color: Math.abs(z) > 5 ? 0xf5f7fa : 0xffd24a, transparent: true, opacity: 0.8 }));
         line.position.set(0, 0.03, z); S.add(line);
       });
-      // 中央绿化分隔带
-      const med = new THREE.Mesh(new THREE.BoxGeometry(L, 0.5, 1.4), new THREE.MeshStandardMaterial({ color: 0x2f4a2a, roughness: 1 }));
-      med.position.set(0, 0.25, 0); S.add(med);
-      const tGeo = geo('rt', () => new THREE.ConeGeometry(1.1, 3.4, 6));
-      const tMat = new THREE.MeshStandardMaterial({ color: 0x3f7a3a, roughness: 1, flatShading: true });
-      const trees = new THREE.InstancedMesh(tGeo, tMat, 60);
-      for (let i = 0; i < 60; i++) { pv.set(-HALF + 2 + i * 4.3, 2.1, 0); sc.set(1, 1, 1); q.identity(); m4.compose(pv, q, sc); trees.setMatrixAt(i, m4); }
-      S.add(trees);
-      // 路灯（杆+发光头+点光）
-      this.streetHeads = []; this.streetLights = [];
-      const poleGeo = geo('pole', () => new THREE.CylinderGeometry(0.18, 0.24, 8, 6));
-      const poleMat = new THREE.MeshStandardMaterial({ color: 0x8f959c, roughness: 0.6 });
-      for (let i = 0; i < 8; i++) {
-        const x = -HALF + 16 + i * 32;
-        [-12, 12].forEach(z => {
-          const pole = new THREE.Mesh(poleGeo, poleMat); pole.position.set(x, 4, z); S.add(pole);
-          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 2.4), poleMat); arm.position.set(x, 8, z + (z > 0 ? -1.2 : 1.2)); S.add(arm);
-          const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.25, 1.4), this.nightMat(new THREE.MeshStandardMaterial({ color: 0xfff2d8, emissive: 0xffd9a0, emissiveIntensity: 1.6 }), 0.15, 1.6));
-          head.position.set(x, 7.9, z + (z > 0 ? -2.3 : 2.3)); S.add(head); this.streetHeads.push(head);
-          if (i % 2 === 0) { const pl = new THREE.PointLight(0xffd9a0, 0.7, 30); pl.position.set(x, 7.5, z + (z > 0 ? -2.3 : 2.3)); pl.userData = { ni: 0.7 }; S.add(pl); this.streetLights.push(pl); }
+      const roadModels = TwinRoadModels.build(S, L, rs, D.rng('road-median-' + rs.id));
+      this.roadMedianPlants = roadModels.plants;
+      this.streetLights = roadModels.lights;
+      this.nightMat(roadModels.lampLens, .035, 1.4);
+      this.regEquip('vms', roadModels.vms);
+      this.regEquip('cam', roadModels.cameras);
+
+      this.roadFocus = new Map();
+      for (const { model, code, name, facing } of roadModels.devices) {
+        this.roadFocus.set(code, { position: model.position, facing });
+        model.traverse(object => {
+          if (!object.isMesh) return;
+          object.userData = { kind: 'device', code, name };
+          this.pickables.push(object);
         });
       }
-      // 情报板门架（VMS）
-      const vmsGrp = new THREE.Group();
-      const gantryMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.6 });
-      [-12, 12].forEach(z => { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 8, 8), gantryMat); post.position.set(-40, 4, z); vmsGrp.add(post); });
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 25), gantryMat); beam.position.set(-40, 8, 0); vmsGrp.add(beam);
-      const screen = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.4, 12), new THREE.MeshBasicMaterial({ map: vmsTexture(['前方隧道 减速慢行', '限速 80 · 开启大灯'], '#39ff8e') }));
-      screen.position.set(-40, 6.2, -5); screen.rotation.y = Math.PI / 2; vmsGrp.add(screen);
-      const screen2 = new THREE.Mesh(new THREE.BoxGeometry(0.4, 3.4, 9), new THREE.MeshBasicMaterial({ map: vmsTexture(['青岭隧道 1.8km', '货车靠右'], '#ffd24a') }));
-      screen2.position.set(-40, 6.2, 6); screen2.rotation.y = Math.PI / 2; vmsGrp.add(screen2);
-      screen.userData = { kind: 'device', code: 'VMS-01', name: '情报板 VMS-01（门架式）' };
-      screen2.userData = { kind: 'device', code: 'VMS-02', name: '情报板 VMS-02（门架式）' };
-      this.pickables.push(screen, screen2);
-      this.regEquip('vms', vmsGrp);
-      this.addLabel('情报板 VMS-01/02', '#39ff8e', '门架式 · 信息板内容预览', -40, 12, 0, 5);
-      // 摄像机门架 + 立杆
-      const camGrp = new THREE.Group();
-      [-12, 12].forEach(z => { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 7, 8), gantryMat); post.position.set(20, 3.5, z); camGrp.add(post); });
-      const cbeam = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, 25), gantryMat); cbeam.position.set(20, 7, 0); camGrp.add(cbeam);
-      [-8, -3, 3, 8].forEach((z, i) => {
-        const cam = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.8, 0.8), new THREE.MeshStandardMaterial({ color: 0xd8dade, roughness: 0.5 }));
-        cam.add(body);
-        const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 0.5, 10), new THREE.MeshBasicMaterial({ color: 0x2f7bff }));
-        lens.rotation.z = Math.PI / 2; lens.position.x = 0.9; cam.add(lens);
-        cam.position.set(20, 6.4, z);
-        cam.userData = { kind: 'device', code: 'CAM-10' + (i + 1), name: '路段摄像机 CAM-10' + (i + 1) };
-        cam.traverse(o => { if (o.isMesh) { o.userData = cam.userData; this.pickables.push(o); } });
-        camGrp.add(cam);
-      });
-      this.regEquip('cam', camGrp);
-      this.addLabel('摄像机组 CAM-101~104', '#7fb0ff', '门架 + 立杆 · 车流/事件检测', 20, 11, 0, 5);
-      // 路侧摄像机立杆 + 气象检测
-      const poleCam = new THREE.Group();
-      [(-90), (70)].forEach((x, i) => {
-        const pole = new THREE.Mesh(poleGeo, poleMat); pole.position.set(x, 4, 12); poleCam.add(pole);
-        const cam = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.7, 0.7), new THREE.MeshStandardMaterial({ color: 0xd8dade }));
-        cam.position.set(x, 7.6, 11); cam.userData = { kind: 'device', code: 'CAM-20' + (i + 1), name: '路侧摄像机 CAM-20' + (i + 1) };
-        poleCam.add(cam); this.pickables.push(cam);
-      });
+      this.addLabel('情报板 VMS-01/02', '#39ff8e', '', -40, 10, 0, 1.85);
+      this.addLabel('摄像机 CAM-101~104', '#7fb0ff', '', 20, 9.1, 0, 1.85);
+
       const met = new THREE.Group();
-      const mpole = new THREE.Mesh(poleGeo, poleMat); mpole.position.set(100, 4, -12); met.add(mpole);
-      const mhead = new THREE.Mesh(new THREE.BoxGeometry(1, 1.4, 1), new THREE.MeshStandardMaterial({ color: 0xe8e6df })); mhead.position.set(100, 8, -12);
-      mhead.userData = { kind: 'device', code: 'MET-01', name: '气象检测器 MET-01' }; met.add(mhead); this.pickables.push(mhead);
-      this.regEquip('cam', poleCam); this.regEquip('power', met);
-      // 车流光轨（头灯暖白/尾灯青绿）
-      this.buildTrails(lanesA, lanesB, HALF);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.18, .24, 8, 8),
+        new THREE.MeshStandardMaterial({ color: 0x8f959c, roughness: .6 }));
+      pole.position.set(100, 4, -12);
+      met.add(pole);
+      const detector = new THREE.Mesh(new THREE.BoxGeometry(1, 1.4, 1),
+        new THREE.MeshStandardMaterial({ color: 0xe8e6df }));
+      detector.position.set(100, 8, -12);
+      detector.userData = { kind: 'device', code: 'MET-01', name: '气象检测器 MET-01' };
+      met.add(detector);
+      this.pickables.push(detector);
+      this.roadFocus.set('MET-01', { position: detector.position, facing: 1 });
+      this.regEquip('power', met);
+
+      this.routeTraffic = TwinTraffic.create(S, TwinTraffic.straightPath(HALF, .012), 40, {
+        lanes: [2.4, -2.4, 6, -6, 9.6, -9.6], scale: 1.22
+      });
+      this.routeTraffic.randomize(D.rng('road-cars-' + rs.id));
+      this.routeTraffic.setCount(this.traffic);
+
       // 场景标签
-      this.addLabel(rs.name + ' · 路段数字孪生', '#4fd8f0', D.kmText(rs.km) + ' · ' + rs.desc + ' · 三维模型', 0, 20, 0, 8);
-      // 漂浮尘粒
-      const dustGeo = new THREE.BufferGeometry(); const dp = []; const rd = D.rng('dust');
-      for (let i = 0; i < 160; i++) dp.push(-HALF + rd() * L, rd() * 14, -20 + rd() * 40);
-      dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
-      this.dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0x6f9fff, size: 0.5, transparent: true, opacity: 0.4 }));
-      S.add(this.dust);
-    }
-    buildTrails(lanesA, lanesB, HALF) {
-      const mk = (lanes, dir, color, len) => {
-        const g = geo('trail' + len, () => new THREE.BoxGeometry(len, 0.14, 0.3));
-        const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
-        const max = 40;
-        const mesh = new THREE.InstancedMesh(g, mat, max);
-        this.scene.add(mesh);
-        const r = D.rng('trail' + dir);
-        const list = [];
-        for (let i = 0; i < max; i++) list.push({ x: -HALF + r() * HALF * 2, v: (24 + r() * 20) * dir, lane: lanes[i % lanes.length] });
-        mesh.count = Math.min(this.traffic, max);
-        this.trails.push({ mesh, list, dir, max });
-      };
-      mk(lanesA, 1, 0xffc46b, 7);   // 头灯暖橙
-      mk(lanesB, -1, 0x39ff8e, 7);  // 尾灯青绿
+      this.addLabel(rs.name, '#4fd8f0', D.kmText(rs.km) + ' · ' + rs.desc, 0, 9, -15, 3.4);
     }
 
     /* ================= 隧道孪生（洞内机电） ================= */
@@ -611,11 +535,7 @@
       const lightingEvent = D.events.find(e => e.id === 'EV-1123-02');
       const zoneFault = qingling && lightingEvent && D.isOpenMajor(lightingEvent);
       this.tunnelFocus = new Map();
-      const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 220), new THREE.MeshStandardMaterial({ color: 0x0a1424, roughness: 1 }));
-      ground.rotation.x = -Math.PI / 2; ground.position.y = -5.6; S.add(ground);
-      const grid = new THREE.GridHelper(400, 40, 0x14335c, 0x0e2544);
-      grid.position.y = -5.5; grid.material.transparent = true; grid.material.opacity = 0.4; S.add(grid);
-      this.draftingSurface = [ground, grid];
+      this.draftingSurface = sectionDraftingSurface(THREE, S, 400, 220, -5.6);
       this.detailDraftingSurface = this.draftingSurface;
       // 混凝土衬砌壳体（上半圆筒）
       const shell = new THREE.Mesh(new THREE.CylinderGeometry(10, 10, L, 32, 1, true, 0, Math.PI), new THREE.MeshStandardMaterial({ color: 0x8f9298, roughness: 0.9, side: THREE.BackSide }));
@@ -632,7 +552,8 @@
         const glow = new THREE.PointLight(0xbfd9ff, 0.8, 40); glow.position.set(x, 2, 0); S.add(glow);
       });
       // 路面
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(L, 0.6, 13), new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.95 }));
+      const deckThickness = .6;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(L, deckThickness, 13), new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.95 }));
       deck.position.y = -4.6; S.add(deck);
       [-7.4, 7.4].forEach(z => {
         const walk = new THREE.Mesh(new THREE.BoxGeometry(L, 1.1, 1.8), new THREE.MeshStandardMaterial({ color: 0x9aa0a6 }));
@@ -759,237 +680,63 @@
         powGrp.add(niche); this.pickables.push(niche);
       });
       this.tunnelTitle = this.addLabel(t.name + ' · 隧道数字孪生（洞内机电）', '#4fd8f0', D.kmText(t.start) + '—' + D.kmText(t.end) + ' · 长' + t.length + 'm · 三维模型', 0, 20, 0, 7.5);
-      this.buildCarsTunnel(10);
-    }
-    buildCarsTunnel(n) {
-      const THREE = this.three || window.THREE;
-      const geometry = this.three ? this.sharedGeometry : geo;
-      const g = geometry('tcar', () => new THREE.BoxGeometry(2.4, 1, 1.2));
-      const mesh = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: 0xcfe4ff, emissive: 0x88aaff, emissiveIntensity: 0.3 }), n);
-      this.scene.add(mesh);
-      const r = D.rng('bimcars');
-      const list = [];
-      for (let i = 0; i < n; i++) list.push({ x: -90 + r() * 180, v: 10 + r() * 8, off: i % 2 ? 2.9 : -2.9 });
-      mesh.count = Math.min(Math.round(this.traffic / 3), n);
-      this.carsTunnel = { mesh, list, max: n };
+      // 现有模型为单洞双车道，两条车道的车流都朝出口行驶。
+      const roadY = deck.position.y + deckThickness / 2;
+      const path = TwinTraffic.straightPath(L / 2, roadY + .012);
+      this.routeTraffic = TwinTraffic.create(S, path, 10, {
+        lanes: [-2.9, 2.9], scale: 1.22, directionAt: () => 1
+      });
+      this.routeTraffic.randomize(D.rng('tunnel-cars-' + t.id));
+      this.routeTraffic.setCount(Math.round(this.traffic / 3));
     }
 
     /* ================= 内场机房孪生 ================= */
     buildRoom() {
-      const S = this.scene;
-      const room = D.ROOMS.find(x => x.id === this.sceneKey) || D.ROOMS[0];
-      const r = D.rng('room' + room.id);
-      const inRoom = D.devices.filter(d => d.place === room.name);
-      const racksDev = inRoom.filter(d => d.type === '应用服务器' || d.type === '存储阵列');
-      const acDev = inRoom.filter(d => d.type === '精密空调');
-      const upsDev = inRoom.find(d => d.type === 'UPS主机');
-      const swDev = inRoom.find(d => d.type === '核心交换机');
-      const envDev = inRoom.find(d => d.type === '动环监控主机');
-      const batDev = D.byCode['BAT-01'] && D.byCode['BAT-01'].place === room.name ? D.byCode['BAT-01'] : null;
-      // 初始化仿真状态
+      const room = D.ROOMS.find(item => item.id === this.sceneKey) || D.ROOMS[0];
       this.roomSim = {
         temp: 24.6, humidity: 47, upsLoad: 62, batteryHealth: 91, pue: 1.62,
         coldAisle: 18.4, hotAisle: 32.1, filterDP: 118, cpu: 78,
-        setpoint: 24, load: 0.6, light: 0.6
+        setpoint: 24, load: .6, light: .6
       };
       this.simHist = { temp: [], ups: [] };
       this._teleAcc = 0;
-      this.roomLightLevel = 0.6;
-      // 地面（防静电地板灰）
-      const floor = new THREE.Mesh(new THREE.PlaneGeometry(70, 44), new THREE.MeshStandardMaterial({ color: 0x5b6570, roughness: 0.85, metalness: 0.1 }));
-      floor.rotation.x = -Math.PI / 2; S.add(floor);
-      // 地板网格缝
-      const grid = new THREE.GridHelper(70, 35, 0x3a434d, 0x3a434d);
-      grid.position.y = 0.01; grid.material.transparent = true; grid.material.opacity = 0.6; S.add(grid);
-      // 冷通道发光地砖点（青色，实例化）
-      const dotGeo = geo('rdot', () => new THREE.BoxGeometry(0.9, 0.04, 0.9));
-      const dotMat = new THREE.MeshBasicMaterial({ color: 0x19e3ff });
-      const dots = new THREE.InstancedMesh(dotGeo, dotMat, 120);
-      const m4 = new THREE.Matrix4(); let di = 0;
-      for (let ix = 0; ix < 15; ix++) for (let iz = 0; iz < 8; iz++) {
-        m4.makeTranslation(-28 + ix * 4, 0.03, -14 + iz * 4); dots.setMatrixAt(di++, m4);
-      }
-      S.add(dots); this.roomDots = dots;
-      // 通道虚线 + 前沿青色引导线
-      const dashGeo = geo('rdash2', () => new THREE.BoxGeometry(1.4, 0.03, 0.16));
-      const dashMat = new THREE.MeshBasicMaterial({ color: 0x20262c });
-      const dashes = new THREE.InstancedMesh(dashGeo, dashMat, 5 * 20);
-      let ai = 0;
-      [-6, -2, 2, 6, 10].forEach(z => { for (let i = 0; i < 20; i++) { m4.makeTranslation(-28 + i * 3, 0.02, z); dashes.setMatrixAt(ai++, m4); } });
-      S.add(dashes);
-      const guide = new THREE.Mesh(new THREE.BoxGeometry(64, 0.04, 0.14), new THREE.MeshBasicMaterial({ color: 0x19e3ff }));
-      guide.position.set(0, 0.03, 13); S.add(guide);
-      // 墙体 + 天花（相机在机房外或顶部视角时剖切隐藏）
-      const shellGrp = new THREE.Group(); S.add(shellGrp); this.roomShell = shellGrp;
-      const wallMat = new THREE.MeshStandardMaterial({ color: 0x4d5661, roughness: 0.95, side: THREE.DoubleSide });
-      [[0, -22, 70, 0], [0, 22, 70, 0], [-35, 0, 44, 1], [35, 0, 44, 1]].forEach(([x, z, len, rot]) => {
-        const w = new THREE.Mesh(new THREE.PlaneGeometry(len, 6), wallMat);
-        w.position.set(x, 3, z); if (rot) w.rotation.y = Math.PI / 2; shellGrp.add(w);
-      });
-      const ceil = new THREE.Mesh(new THREE.PlaneGeometry(70, 44), new THREE.MeshStandardMaterial({ color: 0x39434d, roughness: 1, side: THREE.DoubleSide }));
-      ceil.rotation.x = Math.PI / 2; ceil.position.y = 6; shellGrp.add(ceil);
-      // 天花桥架 + 灯带
-      const lightGrp = new THREE.Group(); S.add(lightGrp); this.equipGroups.light = lightGrp;
-      this.roomStrips = []; this.roomPointLights = [];
-      [-8, -4, 0, 4, 8].forEach(z => {
-        const tray = new THREE.Mesh(new THREE.BoxGeometry(60, 0.15, 0.8), new THREE.MeshStandardMaterial({ color: 0x2a333f, roughness: 0.7 }));
-        tray.position.set(0, 5.4, z); lightGrp.add(tray);
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(56, 0.08, 0.3), new THREE.MeshBasicMaterial({ color: 0xbfeaff }));
-        strip.position.set(0, 5.2, z + 1.6); lightGrp.add(strip); this.roomStrips.push(strip);
-        const pl = new THREE.PointLight(0xbfe4ff, 0.5, 26); pl.position.set(0, 4.8, z + 1.6); lightGrp.add(pl); this.roomPointLights.push(pl);
-      });
-      // 机柜排（5 排 × 6 列）
-      const rackBodyGeo = geo('rack', () => new THREE.BoxGeometry(1.5, 2.4, 1.1));
-      const rackMat = new THREE.MeshStandardMaterial({ color: 0x1a212b, roughness: 0.55, metalness: 0.35 });
-      const stripGeo = geo('rstrip', () => new THREE.BoxGeometry(1.5, 0.08, 1.12));
-      const ledGeo = geo('rled', () => new THREE.BoxGeometry(0.1, 0.06, 0.02));
-      const ventGeo = geo('rvent', () => new THREE.BoxGeometry(1.2, 0.5, 0.02));
-      const ventMat = new THREE.MeshStandardMaterial({ color: 0x232b35, roughness: 0.8 });
-      const stripMats = {
-        online: new THREE.MeshBasicMaterial({ color: 0x19b8ff }),
-        warn: new THREE.MeshBasicMaterial({ color: 0xf59e0b }),
-        offline: new THREE.MeshBasicMaterial({ color: 0x39424c })
-      };
-      const ledMats = {
-        g: new THREE.MeshBasicMaterial({ color: 0x39ff8e }),
-        a: new THREE.MeshBasicMaterial({ color: 0xffd24a }),
-        r: new THREE.MeshBasicMaterial({ color: 0xef4444 })
-      };
-      this.rackMeshes = [];
-      const rowsZ = [-8, -4, 0, 4, 8];
-      let ri = 0;
-      rowsZ.forEach((z, row) => {
-        for (let c = 0; c < 6; c++) {
-          const x = -14 + c * 3.2 + (row % 2 ? 1.6 : 0);
-          const dev = racksDev[ri % Math.max(1, racksDev.length)];
-          const status = dev ? dev.status : 'online';
-          const code = dev ? dev.code : ('RM-D' + ri);
-          const grp = new THREE.Group();
-          const body = new THREE.Mesh(rackBodyGeo, rackMat); body.position.y = 1.2; grp.add(body);
-          const strip = new THREE.Mesh(stripGeo, stripMats[status] || stripMats.online); strip.position.y = 0.06; grp.add(strip);
-          const vent = new THREE.Mesh(ventGeo, ventMat); vent.position.set(0, 1.5, 0.56); grp.add(vent);
-          const vent2 = new THREE.Mesh(ventGeo, ventMat); vent2.position.set(0, 0.8, 0.56); grp.add(vent2);
-          const leds = status === 'offline' ? ['r', 'r', 'r'] : status === 'warn' ? ['g', 'a', 'a'] : ['g', 'g', 'a'];
-          leds.forEach((L, k) => { const led = new THREE.Mesh(ledGeo, ledMats[L]); led.position.set(-0.4 + k * 0.22, 2.1, 0.56); grp.add(led); });
-          grp.position.set(x, 0, z);
-          grp.userData = { kind: 'device', code, name: (dev ? dev.name : '机柜 ' + code), rack: true, row, col: c };
-          grp.traverse(o => { if (o.isMesh) { o.userData = grp.userData; this.pickables.push(o); } });
-          S.add(grp); this.rackMeshes.push({ grp, strip, status, code, row, col: c });
-          ri++;
-        }
-      });
-      // 精密空调（两端，带风机旋转 + 气流）
-      const fanGrp = new THREE.Group(); S.add(fanGrp); this.equipGroups.fan = fanGrp;
-      this.acUnits = [];
-      [-24, 24].forEach((x, i) => {
-        const dev = acDev[i];
-        const grp = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.6, 1.6), new THREE.MeshStandardMaterial({ color: 0xd8dade, roughness: 0.5 }));
-        body.position.y = 1.3; grp.add(body);
-        const grille = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.4, 0.06), new THREE.MeshStandardMaterial({ color: 0x2b3138, roughness: 0.8 }));
-        grille.position.set(0, 1.4, 0.83); grp.add(grille);
-        const disp = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.4, 0.05), new THREE.MeshBasicMaterial({ color: 0x19e3ff }));
-        disp.position.set(0, 2.3, 0.83); grp.add(disp);
-        const blades = new THREE.Group();
-        for (let b = 0; b < 3; b++) {
-          const bl = new THREE.Mesh(geo('acblade', () => { const g = new THREE.BoxGeometry(0.12, 1.0, 0.3); g.translate(0, 0.5, 0); return g; }), new THREE.MeshStandardMaterial({ color: 0x9fc4e8 }));
-          const piv = new THREE.Group(); piv.add(bl); piv.rotation.z = b * Math.PI * 2 / 3; blades.add(piv);
-        }
-        blades.position.set(0, 1.4, 0.9); blades.rotation.x = Math.PI / 2;
-        grp.add(blades); this.spinners.push({ obj: blades, speed: 6 + i });
-        grp.position.set(x, 0, -12);
-        grp.userData = { kind: 'device', code: dev ? dev.code : 'AC-0' + (i + 1), name: dev ? dev.name : '精密空调 AC-0' + (i + 1), ac: true };
-        grp.traverse(o => { if (o.isMesh) { o.userData = grp.userData; this.pickables.push(o); } });
-        fanGrp.add(grp); this.acUnits.push(grp);
-        this.addLabel(dev ? dev.code : 'AC-0' + (i + 1), '#7fb0ff', '精密空调 · 回风 ' + (27 + i) + '℃', x, 3.6, -12, 3.4);
-      });
-      // UPS + 蓄电池柜 + 配电 + 核心交换机 + 动环
-      const powGrp = new THREE.Group(); S.add(powGrp); this.equipGroups.power = powGrp;
-      const mkCab = (x, z, w, h, d, color, code, name, ledColor) => {
-        const grp = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.3 }));
-        body.position.y = h / 2; grp.add(body);
-        const led = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, 0.1, d + 0.02), new THREE.MeshBasicMaterial({ color: ledColor }));
-        led.position.y = h * 0.8; grp.add(led);
-        grp.position.set(x, 0, z);
-        grp.userData = { kind: 'device', code, name };
-        grp.traverse(o => { if (o.isMesh) { o.userData = grp.userData; this.pickables.push(o); } });
-        powGrp.add(grp);
-        this.addLabel(code, '#' + ledColor.toString(16).padStart(6, '0'), name, x, h + 1.2, z, 3.2);
-        return grp;
-      };
-      mkCab(-24, 8, 2.2, 2.4, 1.4, 0x2a3441, upsDev ? upsDev.code : 'UPS-01', upsDev ? upsDev.name : 'UPS 主机', 0x39ff8e);
-      mkCab(-20, 8, 2.6, 1.8, 1.4, 0x202833, batDev ? batDev.code : 'BAT-01', batDev ? batDev.name : 'UPS 蓄电池组', 0xf59e0b);
-      mkCab(-16, 8, 1.8, 2.4, 1.2, 0x2a3441, 'PDB-R1', '机房配电柜 PDB-R1', 0x39ff8e);
-      mkCab(24, 8, 1.8, 2.6, 1.2, 0x181e28, swDev ? swDev.code : 'CSW-01', swDev ? swDev.name : '核心交换机', 0x19e3ff);
-      // 动环/传感（cam 图层）
-      const camGrp = new THREE.Group(); S.add(camGrp); this.equipGroups.cam = camGrp;
-      const envPole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 2.2, 6), new THREE.MeshStandardMaterial({ color: 0x8f959c }));
-      envPole.position.set(0, 1.1, 12); camGrp.add(envPole);
-      const envHead = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.4), new THREE.MeshStandardMaterial({ color: 0xe8e6df }));
-      envHead.position.set(0, 2.3, 12);
-      envHead.userData = { kind: 'device', code: envDev ? envDev.code : 'ENV-01', name: envDev ? envDev.name : '动环监控主机 ENV-01' };
-      camGrp.add(envHead); this.pickables.push(envHead);
-      this.addLabel(envDev ? envDev.code : 'ENV-01', '#39ff8e', '温湿度/漏水/烟感', 0, 3.4, 12, 3.2);
-      // 漏水检测绳（沿地板前沿）
-      const leak = new THREE.Mesh(new THREE.BoxGeometry(60, 0.03, 0.08), new THREE.MeshBasicMaterial({ color: 0x2f7bff }));
-      leak.position.set(0, 0.02, 11); camGrp.add(leak);
-      // 烟感（天花）
-      for (let i = 0; i < 6; i++) {
-        const sm = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.35, 0.12, 10), new THREE.MeshStandardMaterial({ color: 0xe8e6df }));
-        sm.position.set(-25 + i * 10, 5.9, 0); camGrp.add(sm);
-      }
-      // 气流粒子（冷通道 cyan / 热通道 warm）
-      const afGeo = new THREE.BufferGeometry(); const afp = []; const afv = [];
-      const ra = D.rng('airflow');
-      for (let i = 0; i < 240; i++) {
-        const cold = i % 2 === 0;
-        afp.push(-26 + ra() * 52, 0.3 + ra() * 2.2, cold ? (-10 + ra() * 4) : (6 + ra() * 4));
-        afv.push(cold ? 1 : -1);
-      }
-      afGeo.setAttribute('position', new THREE.Float32BufferAttribute(afp, 3));
-      this.airflow = new THREE.Points(afGeo, new THREE.PointsMaterial({ color: 0x37e0ff, size: 0.16, transparent: true, opacity: 0.7 }));
-      this.airflow.visible = false; this.airflowDir = afv;
-      S.add(this.airflow);
-      // 热力图（地板叠加）
-      const hc = document.createElement('canvas'); hc.width = hc.height = 256;
-      const hg = hc.getContext('2d');
-      hg.fillStyle = 'rgba(0,0,0,0)'; hg.clearRect(0, 0, 256, 256);
-      const heat = (cx, cy, rad, col) => { const g = hg.createRadialGradient(cx, cy, 0, cx, cy, rad); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); hg.fillStyle = g; hg.fillRect(0, 0, 256, 256); };
-      heat(70, 120, 60, 'rgba(239,68,68,.75)'); heat(150, 90, 50, 'rgba(245,158,11,.6)'); heat(200, 150, 55, 'rgba(239,68,68,.5)'); heat(110, 170, 70, 'rgba(57,224,255,.4)');
-      const ht = new THREE.CanvasTexture(hc);
-      this.heatPlane = new THREE.Mesh(new THREE.PlaneGeometry(64, 40), new THREE.MeshBasicMaterial({ map: ht, transparent: true, opacity: 0.85, depthWrite: false }));
-      this.heatPlane.rotation.x = -Math.PI / 2; this.heatPlane.position.y = 0.06; this.heatPlane.visible = false;
-      S.add(this.heatPlane);
-      // 漂浮尘粒
-      const dustGeo = new THREE.BufferGeometry(); const dp = []; const rd = D.rng('roomdust');
-      for (let i = 0; i < 120; i++) dp.push(-30 + rd() * 60, rd() * 5, -18 + rd() * 36);
-      dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
-      this.dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0x37e0ff, size: 0.08, transparent: true, opacity: 0.35 }));
-      S.add(this.dust);
-      this.addLabel(room.name + ' · 机房数字孪生', '#19e3ff', '动环/电源/负载实时映射 · 三维模型', 0, 7.4, 0, 6);
+      this.roomLightLevel = .6;
+      sectionDraftingSurface(THREE, this.scene, 200, 200, -1.2);
+      this.roomModel = TwinRoom.create(this, room);
       this.applyRoomLight();
     }
     applyRoomLight() {
-      const L = this.roomLightLevel != null ? this.roomLightLevel : 0.6;
-      if (this.roomStrips) this.roomStrips.forEach(s => { s.material.color.setScalar(0.35 + L * 0.65); s.material.color.multiply(new THREE.Color(0xbfeaff)); });
-      if (this.roomPointLights) this.roomPointLights.forEach(p => { p.intensity = 0.35 + L * 1.05; });
-      this.amb.intensity = 0.5 + L * 0.5;
+      const level = this.roomLightLevel;
+      this.roomStrips?.[0]?.material.color.set(0xdceefa).convertSRGBToLinear().multiplyScalar(.33 + level * .67);
+      this.hemi.intensity = .63 + level * .59;
+      this.amb.intensity = .30 + level * .48;
+      this.sun.intensity = .72 + level * .88;
+      this.sun.color.set(0xfff6e8);
+      this.rim.intensity = .26;
     }
     setRoomParam(key, val) {
-      if (!this.roomSim) return;
+      if (!this.roomModel) return;
       if (key === 'setpoint') this.roomSim.setpoint = val;
       else if (key === 'load') this.roomSim.load = val / 100;
-      else if (key === 'light') { this.roomLightLevel = val / 100; this.applyRoomLight(); }
-      else if (key === 'airflow') this.airflow.visible = !!val;
-      else if (key === 'heat') this.heatPlane.visible = !!val;
-    }
-    updateRoomSim(dt) {
-      if (this.roomShell) {
-        const c = this.camera.position;
-        this.roomShell.visible = c.y < 5.7 && Math.abs(c.x) < 34 && Math.abs(c.z) < 21.5;
+      else if (key === 'light') {
+        this.roomLightLevel = this.roomSim.light = val / 100;
+        this.applyRoomLight();
+      } else if (key === 'airflow') {
+        this.airflow.visible = !!val;
+      } else if (key === 'heat') {
+        this.roomModel.heatRequested = !!val;
+        if (!val && this.roomModel.overlay === 'climate') this.setRoomLayer('layout');
+        else TwinRoom.applyLayers(this);
       }
+    }
+    setRoomLayer(layer) { return TwinRoom.setLayer(this, layer); }
+    setRoomView(level, code, immediate, standalone) { return TwinRoom.select(this, level, code, immediate, standalone); }
+    setRoomDoor(open) { return TwinRoom.setDoor(this, open); }
+    setRoomTray(extend) { return TwinRoom.setTray(this, extend); }
+    locateRoomAlarm(code) { return TwinRoom.locateAlarm(this, code); }
+    updateRoomSim(dt) {
       const s = this.roomSim;
+      if (!s) return;
       const target = s.setpoint + s.load * 6;
       s.temp += (target - s.temp) * Math.min(1, dt * 0.12);
       s.temp += Math.sin(performance.now() * 0.0004) * 0.002;
@@ -1004,21 +751,14 @@
         this._teleAcc = 0;
         this.simHist.temp.push(s.temp); if (this.simHist.temp.length > 60) this.simHist.temp.shift();
         this.simHist.ups.push(s.upsLoad); if (this.simHist.ups.length > 60) this.simHist.ups.shift();
-        if (this.opts.onTelemetry) this.opts.onTelemetry(s, this.simHist);
+        TwinRoom.updateClimate(this);
+        this.opts.onTelemetry?.(s, this.simHist);
       }
-      // 机柜负载 LED /  strips 随负载微变
-      if (this.rackMeshes) {
-        const hot = s.load > 0.8;
-        this.rackMeshes.forEach(rk => {
-          if (rk.status === 'online') rk.strip.material.color.setHex(hot ? 0x19e3ff : 0x19b8ff);
-        });
-      }
-      // 气流漂移
-      if (this.airflow && this.airflow.visible) {
+      if (this.airflow?.visible && this.roomModel.world.visible) {
         const pos = this.airflow.geometry.attributes.position;
         for (let i = 0; i < pos.count; i++) {
           let x = pos.getX(i) + this.airflowDir[i] * dt * 3;
-          if (x > 27) x = -27; if (x < -27) x = 27;
+          if (x > 4.1) x = -21; else if (x < -21) x = 4.1;
           pos.setX(i, x);
         }
         pos.needsUpdate = true;
@@ -1098,17 +838,20 @@
     setTime(t) { this.time = t; if (!this.fallbackEl) { this.applyTime(); this.applyFog(); } }
     setTraffic(n) {
       this.traffic = n;
-      this.trails.forEach(tr => { tr.mesh.count = Math.min(n, tr.max); });
-      this.routeTraffic?.setCount(n);
-      if (this.carsTunnel) this.carsTunnel.mesh.count = Math.min(Math.round(n / 3), this.carsTunnel.max);
+      this.routeTraffic?.setCount(this.mode === 'tunnel' ? Math.round(n / 3) : n);
     }
     setFog(v) { this.fogAmt = v; if (!this.fallbackEl) this.applyFog(); }
     setLabels(on) {
       this.labelsOn = on;
       this.labelSprites.forEach(s => { s.visible = on; });
       this.routeHighlights?.forEach(object => { object.visible = on; });
+      if (this.roomModel) this.roomModel.labels.visible = on;
     }
-    setEquip(key, on) { this.equip[key] = on; if (this.equipGroups[key]) this.equipGroups[key].visible = on; }
+    setEquip(key, on) {
+      this.equip[key] = on;
+      if (this.equipGroups[key]) this.equipGroups[key].visible = on;
+      if (this.roomModel && this.renderer) this.renderer.shadowMap.needsUpdate = true;
+    }
     setQuality(q) { if (this.fallbackEl) return; const cap = q === 'low' ? 1 : q === 'high' ? 2 : 1.5; this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cap)); this.resize(); }
     setRouteTerrain(on) {
       if (!this.routeLandscape || !this.routeGrid) return;
@@ -1171,12 +914,22 @@
     setView(v) {
       if (this.fallbackEl) { this.fallbackMap?.resetView(); return; }
       const M = this.mode;
-      if (v === 'top') { this.goal.phi = 0.22; this.goal.r = M === 'macro' ? 420 : M === 'room' ? 60 : 170; }
-      else if (v === 'inside') {
-        if (M === 'room') { this.targetGoal.set(0, 1.3, -4); this.goal.r = 16; this.goal.phi = 1.5; this.goal.theta = 0.02; }
-        else { this.targetGoal.set(M === 'tunnel' ? -55 : -60, M === 'tunnel' ? -1 : 1, 0); this.goal.r = M === 'tunnel' ? 22 : 30; this.goal.phi = 1.32; this.goal.theta = Math.PI / 2 - 0.12; }
+      if (M === 'room') {
+        if (v === 'orbit') return this.resetView();
+        const pose = TwinRoom.overviewPose(this.camera.aspect, v === 'inside' ? 'close' : v);
+        if (!pose) return;
+        if (this.roomModel.view.level !== 'room') this.setRoomView('room');
+        this.targetGoal.set(pose.x, pose.y, pose.z);
+        Object.assign(this.goal, { r: pose.r, phi: pose.phi, theta: pose.theta });
+        this.lastInteract = performance.now();
+        return;
       }
-      else if (v === 'side') { this.goal.phi = 1.35; this.goal.theta = 0.1; this.goal.r = M === 'macro' ? 200 : M === 'room' ? 30 : 90; }
+      if (v === 'top') { this.goal.phi = 0.22; this.goal.r = M === 'macro' ? 420 : 170; }
+      else if (v === 'inside') {
+        this.targetGoal.set(M === 'tunnel' ? -55 : -60, M === 'tunnel' ? -1 : 1, 0);
+        this.goal.r = M === 'tunnel' ? 22 : 30; this.goal.phi = 1.32; this.goal.theta = Math.PI / 2 - 0.12;
+      }
+      else if (v === 'side') { this.goal.phi = 1.35; this.goal.theta = 0.1; this.goal.r = M === 'macro' ? 200 : 90; }
       else { this.resetView(); return; }
       this.lastInteract = performance.now();
     }
@@ -1222,16 +975,14 @@
         const x = this.tunnelFocus?.get(code);
         if (x != null) { this.targetGoal.set(x, 0, 0); this.goal.r = 45; this.lastInteract = performance.now(); }
       } else if (this.mode === 'room') {
-        const rk = (this.rackMeshes || []).find(x => x.code === code);
-        if (rk) { this.targetGoal.set(rk.grp.position.x, 1.2, rk.grp.position.z); this.goal.r = 12; this.lastInteract = performance.now(); return; }
-        const map = { 'UPS-01': [-24, 8], 'BAT-01': [-20, 8], 'PDB-R1': [-16, 8], 'CSW-01': [24, 8], 'ENV-01': [0, 12], 'AC-01': [-24, -12], 'AC-02': [24, -12] };
-        const dev = D.byCode[code];
-        let pos = map[code];
-        if (!pos && dev) { const ac = (this.acUnits || []).findIndex(u => u.userData.code === code); if (ac >= 0) pos = [ac ? 24 : -24, -12]; }
-        if (pos) { this.targetGoal.set(pos[0], 1.2, pos[1]); this.goal.r = 14; this.lastInteract = performance.now(); }
+        TwinRoom.focus(this, code);
       } else if (this.mode === 'road') {
-        const map = { 'VMS-01': -40, 'VMS-02': -40, 'CAM-101': 20, 'CAM-102': 20, 'MET-01': 100 };
-        if (map[code] != null) { this.targetGoal.set(map[code], 2, 0); this.goal.r = 45; this.lastInteract = performance.now(); }
+        const device = this.roadFocus?.get(code);
+        if (device) {
+          this.targetGoal.copy(device.position);
+          Object.assign(this.goal, { r: 30, theta: device.facing * 1.33, phi: 1.22 });
+          this.lastInteract = performance.now();
+        }
       }
     }
     focusEvent(id) {
@@ -1246,10 +997,11 @@
     resetView() {
       if (this.fallbackEl) { this.fallbackMap?.resetView(); return; }
       const M = this.mode;
+      if (M === 'room') return this.setRoomView('room');
       const outsideTunnel = M === 'tunnel' && this.detailLandscape?.visible;
       const p = outsideTunnel ? this.tunnelExteriorView() :
-        M === 'macro' ? { r: macroOverviewRadius(this.camera.aspect), theta: 0.5, phi: 0.94 } : M === 'road' ? { r: 120, theta: 0.35, phi: 1.12 } : M === 'room' ? { r: 16, theta: 0.02, phi: 1.5 } : { r: 120, theta: 0.85, phi: 1.05 };
-      this.targetGoal.set(outsideTunnel ? p.x : 0, outsideTunnel ? p.y : M === 'macro' ? 4 : M === 'room' ? 1.3 : 0, M === 'room' ? -4 : 0);
+        M === 'macro' ? { r: macroOverviewRadius(this.camera.aspect), theta: 0.5, phi: 0.94 } : M === 'road' ? { r: 120, theta: 0.35, phi: 1.12 } : { r: 120, theta: 0.85, phi: 1.05 };
+      this.targetGoal.set(outsideTunnel ? p.x : 0, outsideTunnel ? p.y : M === 'macro' ? 4 : 0, 0);
       Object.assign(this.goal, { r: p.r, theta: p.theta, phi: p.phi });
       this.lastInteract = performance.now();
     }
@@ -1261,7 +1013,6 @@
     insideView() { this.setView('inside'); }
     randomize() {
       const r = D.rng('rnd' + Date.now());
-      this.trails.forEach(tr => tr.list.forEach(c => { c.x = -130 + r() * 260; c.v = (24 + r() * 24) * tr.dir; }));
       this.routeTraffic?.randomize(r);
       this.lastInteract = performance.now();
     }
@@ -1305,31 +1056,11 @@
         p.mesh.material.opacity = 0.75 * (1 - c);
       });
       this.spinners.forEach(s => { s.obj.rotation.x += dt * s.speed; });
-      const m4 = new THREE.Matrix4();
-      const HALF = this.mode === 'road' ? 130 : 292;
-      this.trails.forEach(tr => {
-        for (let i = 0; i < tr.mesh.count; i++) {
-          const car = tr.list[i];
-          car.x += car.v * dt;
-          if (car.x > HALF) car.x = -HALF; if (car.x < -HALF) car.x = HALF;
-          m4.makeTranslation(car.x, 0.5, car.lane);
-          tr.mesh.setMatrixAt(i, m4);
-        }
-        tr.mesh.instanceMatrix.needsUpdate = true;
-      });
       this.routeTraffic?.advance(dt);
-      if (this.carsTunnel) {
-        for (let i = 0; i < this.carsTunnel.mesh.count; i++) {
-          const car = this.carsTunnel.list[i];
-          car.x += car.v * dt;
-          if (car.x > 92) car.x = -92;
-          m4.makeTranslation(car.x, -3.7, car.off);
-          this.carsTunnel.mesh.setMatrixAt(i, m4);
-        }
-        this.carsTunnel.mesh.instanceMatrix.needsUpdate = true;
+      if (this.mode === 'room') {
+        this.updateRoomSim(dt);
+        TwinRoom.updateDetails(this, Math.min(elapsed, .12));
       }
-      if (this.dust) { this.dust.rotation.y += dt * 0.01; }
-      if (this.mode === 'room') this.updateRoomSim(dt);
       this.renderer.render(this.scene, this.camera);
     }
     destroy() {

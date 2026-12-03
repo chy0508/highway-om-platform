@@ -320,7 +320,9 @@
           ? `<button type="button" class="${cls}" role="switch" aria-label="${label}" aria-checked="${checked}" ${attributes}></button>`
           : `<span class="${cls}" ${attributes}></span>`;
       };
-      const equipControls = [['cam', '摄像机'], ['vms', '情报板'], ['fan', '射流风机'], ['light', '照明分区'], ['power', '供配电/检测']];
+      const equipControls = mode === 'room'
+        ? [['cam', '动环与监控'], ['fan', '精密空调'], ['light', '照明'], ['power', '供配电']]
+        : [['cam', '摄像机'], ['vms', '情报板'], ['fan', '射流风机'], ['light', '照明分区'], ['power', '供配电/检测']];
       el.innerHTML = heading +
         '<div class="page-desc gis-instructions">点选设备查看档案。拖拽旋转，滚轮缩放，右键平移。</div>' +
         `<div class="flex gis-stage">
@@ -374,6 +376,17 @@
                 </div>
               </div>
               ${screen ? '</div>' : ''}
+              ${mode === 'room' ? `<nav class="room-view-tools" id="room-view-tools" aria-label="机房视图" hidden>
+                <div class="room-tools-main">
+                  <div class="room-path" data-room-path></div>
+                  <div class="room-layers" data-room-layers>
+                    <button type="button" class="hud-btn" data-room-layer="power" aria-pressed="false">${U.icon('batt', 14)} 供电回路</button>
+                    <button type="button" class="hud-btn" data-room-layer="climate" aria-pressed="false">${U.icon('fan', 14)} 温湿度</button>
+                    <button type="button" class="hud-btn" data-room-layer="monitor" aria-pressed="false">${U.icon('cam', 14)} 监控</button>
+                  </div>
+                </div>
+                <div class="room-layer-summary" data-room-summary hidden></div>
+              </nav>` : ''}
               <div class="twin-legend" id="twin-legend"></div>
               <div class="twin-tip"></div>
               <div class="twin-info" id="twin-info"></div>
@@ -430,6 +443,7 @@
       const terrainButton = el.querySelector('#gis-environment');
       bindTwinHelp(box);
       const info = el.querySelector('#twin-info');
+      const roomTools = box.querySelector('#room-view-tools');
       const insideButton = el.querySelector('#hud-inside');
       const overlayButtons = Array.from(box.querySelectorAll('[data-gis-overlay]'));
       const settingsPanel = el.querySelector('#gis-scene-settings');
@@ -552,9 +566,164 @@
       }
       const tunnelAssets = () => D.devices.filter(d => D.tunnelOf(d.km)?.id === sceneKey);
       const lightingStatus = () => D.events.find(e => e.page === 'scene-lighting').status.includes('已恢复') ? '已恢复' : '异常';
+      function roomInfo(sel) {
+        const roomModel = twin?.roomModel;
+        if (!roomModel) return '';
+        const row = (label, value) => `<div class="row"><span>${label}</span><b>${value}</b></div>`;
+        if (sel.kind === 'room-rack') {
+          const rack = roomModel.byRack.get(sel.code);
+          if (!rack) return '';
+          const used = rack.slots.reduce((total, slot) => total + slot.units, 0);
+          const alarms = rack.slots.reduce((total, slot) => total + slot.device.alarms.filter(alarm => alarm.status === 'active').length, 0);
+          const inside = roomModel.view.level === 'rack';
+          const slots = rack.slots.map(({ device, start, units }) => `
+            <button type="button" class="room-slot" data-room-server="${device.code}">
+              <span class="room-unit">U${start}–${start + units - 1}</span><span><b>${device.code}</b><small>${device.type}</small></span>${U.statusTag(device.status)}
+            </button>`).join('');
+          const actions = inside
+            ? `<div class="acts"><button type="button" class="hud-btn" data-room-door="${roomModel.view.doorOpen ? 'close' : 'open'}">${roomModel.view.doorOpen ? '关闭柜门' : '打开柜门'}</button></div>
+              ${slots ? '<div class="room-slots" aria-label="柜内设备">' + slots + '</div>' : ''}`
+            : `<div class="acts"><button type="button" class="hud-btn" data-room-rack="${rack.id}">查看机柜内部</button></div>`;
+          return `<h4>${rack.status === 'empty' ? '<span class="tag">空柜</span>' : U.statusTag(rack.status)} 机柜 ${rack.id}</h4>
+            ${row('机房', roomModel.room.name)}${row('设备数量', rack.slots.length + ' 台')}${row('U 位占用', used + ' / 42 U')}
+            ${rack.slots.length ? row('设备告警', alarms + ' 条') + row('冷通道温度（模型）', twin.roomSim.coldAisle.toFixed(1) + ' ℃') : ''}
+            ${actions}`;
+        }
+        if (sel.kind === 'room-server') {
+          const slot = roomModel.slots.get(sel.code);
+          if (!slot) return '';
+          const { device, rack, start, units } = slot;
+          const { standalone, extracted } = roomModel.view;
+          const controls = standalone
+            ? '<button type="button" class="hud-btn" data-room-unit="mounted">柜内视图</button>'
+            : `<button type="button" class="hud-btn on" data-room-tray="${extracted ? 'retract' : 'extend'}">${extracted ? '收回服务器' : '拉出服务器'}</button>
+              <button type="button" class="hud-btn" data-room-unit="standalone">单机视图</button>`;
+          return `<h4>${U.statusTag(device.status)} ${device.name}</h4>
+            ${row('设备编码', device.code)}${row('机柜 / U 位', rack.id + ' · U' + start + '–U' + (start + units - 1))}
+            ${row('设备类型', device.type)}${row('设备型号', device.model)}${row('最近数据', D.fmtTime(device.lastComm))}
+            <div class="acts">${controls}<button type="button" class="hud-btn" onclick="UI.openDevice('${device.code}')">设备档案</button></div>`;
+        }
+        if (sel.kind === 'room-sensor') {
+          const sim = twin.roomSim;
+          const temperature = sel.channel === '热通道' ? sim.hotAisle : sim.coldAisle;
+          return `<h4>${sel.name}</h4>${row('测点', sel.code)}${row('温度', temperature.toFixed(1) + ' ℃')}
+            ${row('相对湿度', sim.humidity.toFixed(1) + ' %')}${row('数据来源', '动环模型映射')}`;
+        }
+        if (sel.kind === 'room-camera') {
+          const camera = roomModel.cameras.get(sel.code);
+          if (!camera) return '';
+          return `<h4>${camera.name}</h4>${row('模型机位', camera.code)}${row('机房', roomModel.room.name)}
+            ${row('画面来源', '三维场景')}`;
+        }
+        return '';
+      }
+      function syncRoomReadings() {
+        if (!roomTools || !twin?.roomModel) return;
+        const summary = roomTools.querySelector('[data-room-values]');
+        if (!summary) return;
+        const sim = twin.roomSim;
+        summary.textContent = twin.roomModel.overlay === 'climate'
+          ? '冷通道 ' + sim.coldAisle.toFixed(1) + ' ℃ · 热通道 ' + sim.hotAisle.toFixed(1) + ' ℃ · 相对湿度 ' + sim.humidity.toFixed(0) + '%'
+          : 'UPS 模型负载 ' + sim.upsLoad.toFixed(0) + '%';
+      }
+      function syncRoomTools() {
+        const model = twin?.roomModel;
+        if (!roomTools || !model) return;
+        roomTools.hidden = false;
+        const { level, rack, server, camera } = model.view;
+        roomTools.dataset.level = level;
+        const atRoom = level === 'room';
+        const crumbs = `<button type="button" class="hud-btn" data-room-back="room">机房总览</button>`;
+        roomTools.querySelector('[data-room-path]').innerHTML = atRoom ? `<b>${model.room.name}</b>`
+          : level === 'rack' ? crumbs + `<span aria-current="page">机柜 ${rack.id}</span>`
+          : level === 'server' ? crumbs + `<button type="button" class="hud-btn" data-room-back="rack">机柜 ${rack.id}</button><span aria-current="page">${server.device.code}</span>`
+          : crumbs + `<span aria-current="page">${camera.name} · 三维视角</span>`;
+        roomTools.querySelector('[data-room-layers]').hidden = !atRoom;
+        roomTools.querySelectorAll('[data-room-layer]').forEach(button => {
+          const selected = button.dataset.roomLayer === model.overlay;
+          button.classList.toggle('on', selected);
+          button.setAttribute('aria-pressed', String(selected));
+        });
+        const summary = roomTools.querySelector('[data-room-summary]');
+        summary.hidden = !atRoom || model.overlay === 'layout';
+        const [ups, distribution] = model.powerDevices;
+        summary.innerHTML = model.overlay === 'power'
+          ? `<span>供电路径示意 · ${ups} → ${distribution} → A–E 排机柜</span><b data-room-values></b>`
+          : model.overlay === 'climate' ? '<span>动环模型</span><b data-room-values></b>'
+            : model.overlay === 'monitor' ? '<span>监控机位</span>' + [...model.cameras.values()].map(c =>
+              `<button type="button" class="hud-btn" data-room-camera="${c.code}">${c.name}</button>`).join('') : '';
+        setSwitchState(el.querySelector('#ctl-heat'), twin.heatPlane.visible);
+        el.querySelectorAll('[data-room-alert]').forEach(button => {
+          const selected = button.dataset.roomAlert === model.selectedAlert;
+          button.setAttribute('aria-pressed', String(selected));
+        });
+        syncRoomReadings();
+      }
+      function onRoomView(view) {
+        syncRoomTools();
+        reflectAuto(twin.autoRotate);
+        if (view.level === 'room') info.classList.remove('show');
+        else if (view.level === 'rack') showInfo({ kind: 'room-rack', code: view.rack.id });
+        else if (view.level === 'server') showInfo({ kind: 'room-server', code: view.server.device.code });
+        else if (view.level === 'camera') showInfo({ kind: 'room-camera', code: view.camera.code });
+      }
+      function showRoomLayer(layer) {
+        const next = twin.roomModel.overlay === layer ? 'layout' : layer;
+        const equipment = next === 'power' ? 'power' : ['climate', 'monitor'].includes(next) ? 'cam' : null;
+        if (equipment && !twin.equip[equipment]) {
+          twin.setEquip(equipment, true);
+          setSwitchState(el.querySelector(`[data-eq="${equipment}"]`), true);
+        }
+        twin.setRoomLayer(next);
+        syncRoomTools();
+      }
+      function showRoomAlarm(code) {
+        const model = twin?.roomModel;
+        if (!model?.alerts.has(code)) return false;
+        const node = model.equipment.get(code);
+        if (node) {
+          const layer = Object.keys(twin.equipGroups).find(key => twin.equipGroups[key] === node.parent);
+          if (layer && !twin.equip[layer]) {
+            twin.setEquip(layer, true);
+            setSwitchState(el.querySelector(`[data-eq="${layer}"]`), true);
+          }
+        }
+        if (!twin.locateRoomAlarm(code)) return false;
+        if (node) {
+          syncRoomTools();
+          reflectAuto(twin.autoRotate);
+          showInfo({ kind: 'device', code });
+        }
+        if (compactQuery?.matches) toggleOverlay('lists', false);
+        return true;
+      }
+      roomTools?.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button || !twin?.roomModel) return;
+        const { roomBack, roomLayer, roomCamera } = button.dataset;
+        if (roomBack) twin.setRoomView(roomBack, twin.roomModel.view.rack?.id);
+        else if (roomLayer) showRoomLayer(roomLayer);
+        else if (roomCamera) twin.setRoomView('camera', roomCamera);
+      });
+      info.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button || mode !== 'room') return;
+        const { roomRack, roomServer, roomDismiss, roomDoor, roomTray, roomUnit } = button.dataset;
+        if (roomRack) twin?.setRoomView('rack', roomRack);
+        else if (roomServer) twin?.setRoomView('server', roomServer);
+        else if (roomDoor) twin?.setRoomDoor(roomDoor === 'open');
+        else if (roomTray) twin?.setRoomTray(roomTray === 'extend');
+        else if (roomUnit) {
+          const code = twin?.roomModel?.view.server?.device.code;
+          if (code) twin.setRoomView('server', code, true, roomUnit === 'standalone');
+        }
+        else if (roomDismiss !== undefined) info.classList.remove('show');
+      });
       function showInfo(sel) {
         let html = '';
-        if (sel.kind === 'schematic') {
+        if (sel.kind?.startsWith('room-')) {
+          html = roomInfo(sel);
+        } else if (sel.kind === 'schematic') {
           html = `<h4>${sel.name || '场景对象'}</h4><div class="row">结构构件 · 该对象尚未关联设备档案</div>`;
         } else if (sel.kind === 'device') {
           const d = D.byCode[sel.code];
@@ -614,14 +783,21 @@
             <div class="row"><span>作业窗口</span><b>${t.window}</b></div>
             <div class="acts"><button class="hud-btn" onclick="UI.go('tasks',{id:'${t.id}'})">查看检修任务 ›</button></div>`;
         }
-        if (mode === 'room' && sel.kind === 'device' && twin && twin.roomSim) {
-          const s = twin.roomSim;
-          const off = ((sel.code || '').length % 5) * 0.4;
-          html += `<div class="divider" style="background:var(--line-dark);margin:6px 0"></div>
-            <div class="row"><span>进风温度(映射)</span><b>${(s.coldAisle + off).toFixed(1)} ℃</b></div>
-            <div class="row"><span>机柜负载(映射)</span><b>${Math.round(s.load * 100)} %</b></div>
-            <div class="row"><span>回路功率(映射)</span><b>${(s.load * 6 + off).toFixed(1)} kW</b></div>
-            <div class="small" style="color:#6d84a6;margin-top:4px">指标为动环/电源模型映射值</div>`;
+        if (mode === 'room' && html) {
+          const alert = twin?.roomModel?.alerts.get(sel.code);
+          if (alert) html += `<div class="room-info-alarm">${alert.level ? U.levelTag(alert.level) : U.statusTag(alert.device.status)} <b>${alert.title}</b></div>`;
+          if (sel.kind === 'device' && twin?.roomModel?.equipment.has(sel.code)) {
+            const { upsLoad, batteryHealth, setpoint, temp, humidity } = twin.roomSim;
+            const type = D.byCode[sel.code]?.type;
+            const measurements = {
+              UPS主机: ['UPS 模型负载', upsLoad.toFixed(0) + '%'],
+              UPS蓄电池组: ['电池模型健康度', batteryHealth.toFixed(0) + '%'],
+              精密空调: ['模型设定温度', setpoint.toFixed(1) + ' ℃'],
+              动环监控主机: ['模型温湿度', temp.toFixed(1) + ' ℃ · ' + humidity.toFixed(0) + '%']
+            }[type];
+            if (measurements) html += `<div class="row"><span>${measurements[0]}</span><b>${measurements[1]}</b></div>`;
+          }
+          html = '<button type="button" class="hud-btn room-info-close" data-room-dismiss aria-label="关闭设备详情">×</button>' + html;
         }
         info.innerHTML = html;
         info.classList.add('show');
@@ -631,6 +807,9 @@
         if (sel.kind === 'tunnel') { drill('tunnel', sel.code); return; }
         if (sel.kind === 'roadsec') { drill('road', sel.code); return; }
         if (sel.kind === 'room') { drill('room', sel.code); return; }
+        if (sel.kind === 'room-server' && twin?.setRoomView('server', sel.code)) return;
+        if (sel.kind === 'room-camera' && twin?.setRoomView('camera', sel.code)) return;
+        if (sel.kind === 'room-door' && twin?.setRoomDoor(!twin.roomModel?.view.doorOpen)) return;
         showInfo(sel);
       }
       function openScene(nextMode, nextScene) {
@@ -657,7 +836,7 @@
         twin?.focus(code);
         if (code.startsWith('Z-')) showInfo({ kind: 'zone', code, name: code + ' 照明分区' });
         else if (code.startsWith('JF')) showInfo({ kind: 'fan', code, name: '射流风机 ' + code });
-        else showInfo({ kind: 'device', code, name: item.textContent.replace('⚠ ', '') });
+        else if (!twin?.roomModel?.slots.has(code)) showInfo({ kind: 'device', code, name: item.textContent.replace('⚠ ', '') });
         if (compactQuery?.matches) {
           toggleOverlay('lists', false);
           box.querySelector('[data-gis-overlay="lists"]').focus();
@@ -682,23 +861,37 @@
           }));
         } else if (mode === 'room') {
           el.querySelector('#layer-title').textContent = '机房对象定位';
-          const rm = D.ROOMS.find(x => x.id === sceneKey) || D.ROOMS[0];
-          const inR = D.devices.filter(d => d.place === rm.name);
-          const ac = inR.filter(d => d.type === '精密空调').slice(0, 2);
-          const ups = inR.find(d => d.type === 'UPS主机');
-          const sw = inR.find(d => d.type === '核心交换机');
-          const env = inR.find(d => d.type === '动环监控主机');
-          const badRack = inR.find(d => (d.type === '应用服务器' || d.type === '存储阵列') && d.status !== 'online');
-          const objs = [
-            ups && [ups.code, 'UPS 主机'],
-            ['BAT-01', '⚠ UPS 蓄电池组'],
-            sw && [sw.code, '⚠ 核心交换机'],
-            ['PDB-R1', '机房配电柜'],
-            env && [env.code, '动环监控主机'],
-            ...ac.map((a, i) => [a.code, '精密空调 ' + (i + 1)]),
-            badRack && [badRack.code, '⚠ ' + (badRack.status === 'offline' ? '离线' : '异常') + '机柜 ' + badRack.code]
-          ].filter(Boolean);
-          lb.innerHTML = focusRows(objs);
+          const model = twin?.roomModel;
+          if (!model) {
+            const room = D.ROOMS.find(item => item.id === sceneKey);
+            lb.innerHTML = focusRows(D.devices.filter(d => d.place === room?.name).map(d => [d.code, d.name]));
+          } else {
+            const count = model.racks.filter(rack => rack.slots.length).length;
+            const rows = [...model.racks].sort((a, b) => Number(!a.slots.length) - Number(!b.slots.length));
+            const alerts = [...model.alerts.values()].sort((a, b) => b.score - a.score);
+            const alarmList = alerts.length ? `<section class="room-alarm-list" id="room-alarm-list" aria-label="机房故障告警">
+              <h4>故障告警 <span>${alerts.length}</span></h4>
+              ${alerts.map(alert => `<button type="button" class="room-alarm-entry" aria-pressed="false"
+                data-room-alert="${alert.device.code}" data-alarm-impact="${alert.score >= 3 ? 'high' : 'attention'}">
+                <i class="room-led" aria-hidden="true"></i><span><b>${alert.device.code}</b><small>${alert.title} · ${alert.level ? D.LEVELS[alert.level] : D.STATUS[alert.device.status].name}</small></span>
+                <span class="room-alarm-locate">定位</span>
+              </button>`).join('')}
+            </section>` : '';
+            lb.innerHTML = alarmList + `<details class="room-rack-list" id="room-rack-list">
+              <summary>机柜列表 <span>${count} / ${model.racks.length} 个在用</span></summary>
+              <div class="room-rack-items">${rows.map(rack => `<button type="button" data-room-rack="${rack.id}">
+                <i class="room-led" data-rack-status="${rack.status}"></i><b>${rack.id}</b><span>${rack.slots.length ? rack.slots.length + ' 台设备' : '空柜'}</span>
+              </button>`).join('')}</div>
+            </details>` + focusRows([...model.equipment].map(([code, node]) => {
+              const d = D.byCode[code];
+              return [code, (d && d.status !== 'online' ? '⚠ ' : '') + node.name + ' · ' + code];
+            }));
+            lb.querySelectorAll('[data-room-rack]').forEach(button => button.addEventListener('click', () => {
+              twin?.setRoomView('rack', button.dataset.roomRack);
+              if (compactQuery?.matches) toggleOverlay('lists', false);
+            }));
+            lb.querySelectorAll('[data-room-alert]').forEach(button => button.addEventListener('click', () => showRoomAlarm(button.dataset.roomAlert)));
+          }
         } else {
           if (mode === 'tunnel' && sceneKey !== 'QL') {
             el.querySelector('#layer-title').textContent = '隧道设备档案';
@@ -744,6 +937,7 @@
       function fmtYM(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
       function fmtMD(d) { return (d.getMonth() + 1) + '月' + d.getDate() + '日'; }
       function renderTelemetry(s, hist) {
+        syncRoomReadings();
         const hl = el.querySelector('#hud-live');
         if (hl) { hl.style.display = ''; hl.textContent = '冷通道 ' + s.coldAisle.toFixed(1) + '℃ · UPS ' + s.upsLoad.toFixed(0) + '% · PUE ' + s.pue.toFixed(2); }
         const k = el.querySelector('#rm-kpis'); if (!k) return;
@@ -908,17 +1102,17 @@
         el.querySelector('#twin-legend').innerHTML = mode === 'macro'
           ? Object.keys(D.CATS).map(c => `<div class="li"><span class="cd" style="background:${D.CATS[c].color}"></span>${D.CATS[c].name}</div>`).join('')
           : mode === 'room'
-            ? '<div class="li"><span class="cd" style="background:#19b8ff"></span>在线机柜 / 冷通道地砖</div><div class="li"><span class="cd" style="background:#f59e0b"></span>异常 / 蓄电池组</div><div class="li"><span class="cd" style="background:#39424c"></span>离线机柜</div><div class="li"><span class="cd" style="background:#39ff8e"></span>UPS / 动环正常</div>'
+            ? '<div class="li"><span class="cd" style="background:#2bb6a1"></span>在线机柜</div><div class="li"><span class="cd" style="background:#f1aa41"></span>异常</div><div class="li"><span class="cd" style="background:#dd574d"></span>离线</div><div class="li"><span class="cd" style="background:#658398"></span>空柜</div>'
             : mode === 'tunnel'
               ? '<div class="li"><span class="cd" style="background:#ffd28a"></span>照明分区</div><div class="li"><span class="cd" style="background:#4fd8f0"></span>风机与控制设备</div>'
-              : '<div class="li"><span class="cd" style="background:#39ff8e"></span>情报板 / 尾灯光轨</div><div class="li"><span class="cd" style="background:#ffc46b"></span>头灯光轨 / 路灯</div><div class="li"><span class="cd" style="background:#7fb0ff"></span>摄像机 / 气象检测</div>';
+              : '<div class="li"><span class="cd" style="background:#39ff8e"></span>情报板 / 车流</div><div class="li"><span class="cd" style="background:#ffc46b"></span>弧臂路灯 / 中央分隔带</div><div class="li"><span class="cd" style="background:#7fb0ff"></span>摄像机 / 气象检测</div>';
         const loading = el.querySelector('#twin-loading');
         loading.style.display = 'flex';
         setTimeout(() => {
           if (seq !== buildSeq || !box.isConnected) return;
           if (twin) { twin.destroy(); twin = null; }
           twin = new Twin.Twin(box, {
-            mode, sceneKey, onSelect, terrain,
+            mode, sceneKey, onSelect, terrain, onRoomView,
             onTelemetry: (s, h) => renderTelemetry(s, h),
             time: el.querySelector('#ctl-time .seg.on').dataset.t,
             focus: sceneFocus() || null
@@ -932,12 +1126,13 @@
           twin.autoRotate = el.querySelector('#ctl-auto').classList.contains('on');
           el.querySelectorAll('[data-eq]').forEach(sw => twin.setEquip(sw.dataset.eq, sw.classList.contains('on')));
           if (screen) twin.setEnvironment?.(sceneEnvironment.season, sceneEnvironment.weather);
-          if (mode === 'room' && twin.roomSim) {
+          if (mode === 'room' && twin.roomModel) {
             twin.setRoomParam('setpoint', +el.querySelector('#ctl-setpoint').value);
             twin.setRoomParam('load', +el.querySelector('#ctl-load').value);
             twin.setRoomParam('light', +el.querySelector('#ctl-roomlight').value);
             twin.setRoomParam('airflow', el.querySelector('#ctl-airflow').classList.contains('on'));
             twin.setRoomParam('heat', el.querySelector('#ctl-heat').classList.contains('on'));
+            syncRoomTools();
             renderTelemetry(twin.roomSim, twin.simHist);
           }
           setupSceneSettings();
@@ -945,9 +1140,17 @@
           if (mode === 'macro' && !sceneFocus() && params.portal) showPortal(params.portal, true);
           loading.style.display = 'none';
           buildLayers();
-          if (sceneFocus()) {
-            const d = D.byCode[sceneFocus()];
-            if (d) showInfo({ kind: 'device', code: d.code });
+          const focusCode = sceneFocus();
+          if (mode === 'room' && !focusCode) {
+            const alarmShown = params.alarm && showRoomAlarm(params.alarm);
+            if (!alarmShown) {
+              if (params.server) twin.setRoomView('server', params.server, true, params.inspect === 'standalone');
+              else if (params.rack) twin.setRoomView('rack', params.rack);
+            }
+          }
+          if (focusCode) {
+            const d = D.byCode[focusCode];
+            if (d && !twin.roomModel?.slots.has(d.code)) showInfo({ kind: 'device', code: d.code });
             else if (mode === 'tunnel' && sceneKey === 'QL' && params.focus === 'Z-03')
               showInfo({ kind: 'zone', code: 'Z-03', name: 'Z-03 照明分区' });
           }
@@ -1079,6 +1282,7 @@
           const checked = !control.classList.contains('on');
           setSwitchState(control, checked);
           twin?.setRoomParam(key, checked);
+          if (key === 'heat') syncRoomTools();
         });
       });
       el.querySelector('#ctl-reset').addEventListener('click', () => {

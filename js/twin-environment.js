@@ -41,9 +41,7 @@
     if (twin.mode === 'macro') return landscapeSurfaces(twin.routeLandscape);
     if (twin.mode === 'road') {
       const ground = objects.find(object => object.isMesh && object.geometry?.type === 'PlaneGeometry' && object.position.y < 0);
-      const median = objects.find(object => object.isMesh && object.geometry?.parameters?.width >= 200 && object.geometry.parameters.depth < 2 && object.position.z === 0);
-      const shrubs = objects.find(object => object.isInstancedMesh && object.geometry?.type === 'ConeGeometry');
-      return { ground, plants: [median, shrubs].filter(Boolean) };
+      return { ground, plants: twin.roadMedianPlants || [] };
     }
     if (twin.mode === 'tunnel') {
       return {
