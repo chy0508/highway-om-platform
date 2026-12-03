@@ -16,6 +16,7 @@
   const openDoorAngle = -1.83;
   const seatedPosition = .014;
   const trayTravel = 1.13;
+  const slotY = slot => railBottom + (slot.start - 1 + slot.units / 2) * unitHeight;
 
   function material(color, options = {}) {
     return new T.MeshStandardMaterial({ color: new T.Color(color).convertSRGBToLinear(), roughness: .76, ...options });
@@ -508,7 +509,6 @@
       model.monitorLayer.add(dot);
     });
 
-    function slotY(slot) { return railBottom + (slot.start - 1 + slot.units / 2) * unitHeight; }
     function server(parent, slot, y, recessed) {
       const unit = group(parent, slot.device.code);
       unit.position.set(0, y, recessed ? seatedPosition : 0);
@@ -543,6 +543,48 @@
       return unit;
     }
 
+    const guidePaint = new T.LineBasicMaterial({
+      color: new T.Color(0x87c4d2).convertSRGBToLinear(), transparent: true,
+      opacity: .76, depthWrite: false, toneMapped: false
+    });
+    function explodedCallout(scene, unit, slot) {
+      const { device, start, units } = slot;
+      const map = canvasTexture(512, 128, (context, width, height) => {
+        context.fillStyle = '#102732';
+        context.fillRect(0, 0, width, height);
+        context.lineWidth = 3;
+        context.strokeStyle = '#55788a';
+        context.strokeRect(1.5, 1.5, width - 3, height - 3);
+        context.fillStyle = '#' + (statusColor[device.status] || statusColor.online).toString(16).padStart(6, '0');
+        context.fillRect(0, 0, 8, height);
+        context.fillStyle = '#e7f2f5';
+        context.font = 'bold 42px Consolas, monospace';
+        context.fillText(device.code, 24, 52, width - 48);
+        context.fillStyle = '#a9c8d1';
+        context.font = '30px "Microsoft YaHei", sans-serif';
+        context.fillText('U' + start + '–U' + (start + units - 1) + ' · ' + device.type, 24, 103, width - 48);
+      });
+      const plaque = new T.Sprite(new T.SpriteMaterial({ map, depthWrite: false, toneMapped: false }));
+      plaque.name = '设备与U位标识';
+      plaque.position.set(1.03, .04, .54);
+      plaque.scale.set(1.32, .33, 1);
+      plaque.center.set(.02, .50);
+      plaque.visible = false;
+      plaque.renderOrder = 6;
+      unit.add(plaque);
+      pick(plaque, { kind: 'room-server', code: device.code, name: device.name, rack: slot.rack.id });
+
+      const geometry = new T.BufferGeometry();
+      geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(9), 3));
+      const guide = new T.Line(geometry, guidePaint);
+      guide.name = '原U位引线';
+      guide.frustumCulled = false;
+      guide.visible = false;
+      guide.renderOrder = 4;
+      scene.add(guide);
+      return { guide, plaque };
+    }
+
     model.buildRack = function (rack) {
       const scene = group(detail, '打开机柜 ' + rack.id);
       scene.position.set(rack.x, 0, rack.z);
@@ -569,14 +611,19 @@
       pick(box(door, meshDoor, rackWidth, 2.52, .066, rackWidth / 2, 1.32, 0),
         { kind: 'room-door', code: rack.id, name: '开关机柜门' });
       box(door, rail, .068, .42, .10, rackWidth - .18, 1.30, .061);
-      const trays = new Map(rack.slots.map(slot => {
+      const trays = new Map(rack.slots.map((slot, index) => {
         const y = slotY(slot);
         const unit = server(scene, slot, y, true);
         for (const side of [-1, 1]) {
           box(scene, dark, .056, .025, 1.34, side * .762, y - .018, -.005, false);
           box(unit, rail, .036, .023, 1.26, side * .734, -.018, -.078, false);
         }
-        return [slot.device.code, { unit, extension: 0 }];
+        const count = rack.slots.length;
+        const order = count > 1 ? index / (count - 1) : .5;
+        const offsetY = (order - .5) * (count > 1 ? Math.min(1.14, .57 * (count - 1)) : 0);
+        const offsetZ = .30 + (1 - order) * .31;
+        return [slot.device.code, { unit, y, offsetY, offsetZ, extension: 0, spread: 0,
+          ...explodedCallout(scene, unit, slot) }];
       }));
       model.rackMotion.set(scene, { door, openness: 0, trays });
       return scene;
@@ -659,6 +706,23 @@
       Object.assign(twin.sph, twin.goal);
     }
   }
+
+  function cabinetPose(rack, aspect, expanded) {
+    const fit = Math.max(.39, Math.min(1.65, aspect));
+    const narrow = T.MathUtils.smoothstep(.86 - aspect, 0, .36);
+    const across = expanded ? .24 : -.39;
+    const forward = expanded ? .67 : 0;
+    const sin = Math.sin(rack.yaw), cos = Math.cos(rack.yaw);
+    return {
+      x: rack.x + across * cos + forward * sin,
+      y: 1.32 - .78 * narrow,
+      z: rack.z - across * sin + forward * cos,
+      r: expanded ? Math.max(5.82, (4.22 + 1.34 * narrow) / fit) : Math.max(4.6, (3.42 + .58 * narrow) / fit),
+      theta: rack.yaw + (expanded ? .44 : .33),
+      phi: expanded ? 1.19 : 1.24
+    };
+  }
+
   function select(twin, level, code, immediate = true, standalone = false) {
     const model = twin.roomModel;
     if (!model || twin.fallbackEl) return false;
@@ -668,7 +732,8 @@
       const rack = level === 'rack' ? model.byRack.get(code) : server?.rack;
       if (!rack) return false;
       const isolated = Boolean(server && standalone);
-      next = { level, rack, server, standalone: isolated, doorOpen: !isolated, extracted: Boolean(server) && !isolated };
+      next = { level, rack, server, standalone: isolated, doorOpen: !isolated,
+        expanded: level === 'rack' && rack.slots.length > 0, extracted: Boolean(server) && !isolated };
       const cacheKey = isolated ? 'server|' + code : 'rack|' + rack.id;
       if (!model.detailCache.has(cacheKey)) {
         model.detailCache.set(cacheKey, isolated ? model.buildServer(server) : model.buildRack(rack));
@@ -680,14 +745,11 @@
         pose = { x: rack.x, y: .14 - .76 * narrow, z: rack.z,
           r: Math.max(2.83, (2.68 + .52 * narrow) / fit), theta: rack.yaw + .53, phi: 1.12 };
       } else if (server) {
-        const slotHeight = railBottom + (server.start - 1 + server.units / 2) * unitHeight;
-        pose = { x: rack.x + .88 * Math.sin(rack.yaw), y: slotHeight + .18 - .65 * narrow,
+        pose = { x: rack.x + .88 * Math.sin(rack.yaw), y: slotY(server) + .18 - .65 * narrow,
           z: rack.z + .88 * Math.cos(rack.yaw), r: Math.max(3.72, (3.16 + .44 * narrow) / fit),
           theta: rack.yaw + .48, phi: 1.19 };
       } else {
-        pose = { x: rack.x - .39 * Math.cos(rack.yaw), y: 1.32 - .78 * narrow,
-          z: rack.z + .39 * Math.sin(rack.yaw),
-          r: Math.max(4.6, (3.42 + .58 * narrow) / fit), theta: rack.yaw + .33, phi: 1.24 };
+        pose = cabinetPose(rack, twin.camera.aspect, next.expanded);
       }
     } else if (level === 'camera') {
       const camera = model.cameras.get(code);
@@ -709,8 +771,11 @@
         motion.door.rotation.y = 0;
         for (const tray of motion.trays.values()) {
           tray.extension = 0;
-          tray.unit.position.z = seatedPosition;
+          tray.spread = 0;
+          tray.unit.position.set(0, tray.y, seatedPosition);
           tray.unit.visible = false;
+          tray.guide.visible = false;
+          tray.plaque.visible = false;
         }
       }
     }
@@ -732,7 +797,10 @@
     const model = twin.roomModel;
     if (!model?.rackMotion.has(model.activeDetail)) return false;
     model.view.doorOpen = Boolean(open);
-    if (!open) model.view.extracted = false;
+    if (!open) {
+      model.view.extracted = false;
+      model.view.expanded = false;
+    }
     twin.opts.onRoomView?.(model.view);
     return true;
   }
@@ -744,6 +812,29 @@
     if (extend) view.doorOpen = true;
     twin.opts.onRoomView?.(view);
     return true;
+  }
+
+  function setExpanded(twin, expanded) {
+    const view = twin.roomModel?.view;
+    if (view?.level !== 'rack' || !view.rack.slots.length) return false;
+    view.expanded = Boolean(expanded);
+    if (view.expanded) view.doorOpen = true;
+    move(twin, cabinetPose(view.rack, twin.camera.aspect, view.expanded), false);
+    twin.opts.onRoomView?.(view);
+    return true;
+  }
+
+  function positionTray(tray, extension, spread) {
+    const outward = T.MathUtils.smoothstep(extension, 0, 1);
+    const separated = T.MathUtils.smoothstep(spread, 0, 1);
+    const y = tray.y + tray.offsetY * separated;
+    const z = seatedPosition + trayTravel * outward + tray.offsetZ * separated;
+    tray.unit.position.set(0, y, z);
+    const points = tray.guide.geometry.attributes.position;
+    points.setXYZ(0, .75, tray.y, .69);
+    points.setXYZ(1, .93, tray.y + (y - tray.y) * .35, .71 + z * .64);
+    points.setXYZ(2, 1.03, y + .04, z + .54);
+    points.needsUpdate = true;
   }
 
   function updateDetails(twin, dt) {
@@ -758,16 +849,23 @@
     if (!motion) return;
     const speed = model.reducedMotion ? 1 : dt;
     const { view } = model;
-    const extendCode = view.extracted && view.doorOpen && motion.openness > .81 ? view.server?.device.code : null;
+    const doorClear = view.doorOpen && motion.openness > .81;
+    const expanding = view.expanded && doorClear;
+    const extendCode = view.extracted && doorClear ? view.server?.device.code : null;
     let trayMoving = false;
     let anyTrayOut = false;
     for (const [code, tray] of motion.trays) {
-      const extension = T.MathUtils.clamp(tray.extension + (code === extendCode ? 1 : -1) * speed * 1.26, 0, 1);
-      if (extension !== tray.extension) {
+      const spread = T.MathUtils.clamp(tray.spread + (expanding && tray.extension > .84 ? 1 : -1) * speed * 1.72, 0, 1);
+      const advance = expanding || code === extendCode || spread > 0;
+      const extension = T.MathUtils.clamp(tray.extension + (advance ? 1 : -1) * speed * 1.26, 0, 1);
+      if (extension !== tray.extension || spread !== tray.spread) {
         tray.extension = extension;
-        tray.unit.position.z = seatedPosition + trayTravel * T.MathUtils.smoothstep(extension, 0, 1);
+        tray.spread = spread;
+        positionTray(tray, extension, spread);
         trayMoving = true;
       }
+      tray.guide.visible = spread > .14;
+      tray.plaque.visible = tray.guide.visible && twin.labelsOn;
       anyTrayOut ||= extension > 0;
     }
     const openness = T.MathUtils.clamp(motion.openness + (view.doorOpen || anyTrayOut ? 1 : -1) * speed * 1.65, 0, 1);
@@ -800,5 +898,5 @@
   }
 
   window.TwinRoom = { create, overviewPose, setLayer, select, focus, applyLayers, updateClimate,
-    setDoor, setTray, updateDetails, locateAlarm };
+    setDoor, setTray, setExpanded, updateDetails, locateAlarm };
 })();

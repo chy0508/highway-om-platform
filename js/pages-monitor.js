@@ -575,13 +575,16 @@
           if (!rack) return '';
           const used = rack.slots.reduce((total, slot) => total + slot.units, 0);
           const alarms = rack.slots.reduce((total, slot) => total + slot.device.alarms.filter(alarm => alarm.status === 'active').length, 0);
-          const inside = roomModel.view.level === 'rack';
+          const view = roomModel.view;
+          const inside = view.level === 'rack' && view.rack.id === rack.id;
           const slots = rack.slots.map(({ device, start, units }) => `
             <button type="button" class="room-slot" data-room-server="${device.code}">
               <span class="room-unit">U${start}–${start + units - 1}</span><span><b>${device.code}</b><small>${device.type}</small></span>${U.statusTag(device.status)}
             </button>`).join('');
+          const expand = rack.slots.length ? `<button type="button" class="hud-btn on"
+            data-room-expand="${view.expanded ? 'reset' : 'expand'}">${view.expanded ? '复位设备' : '展开设备'}</button>` : '';
           const actions = inside
-            ? `<div class="acts"><button type="button" class="hud-btn" data-room-door="${roomModel.view.doorOpen ? 'close' : 'open'}">${roomModel.view.doorOpen ? '关闭柜门' : '打开柜门'}</button></div>
+            ? `<div class="acts">${expand}<button type="button" class="hud-btn" data-room-door="${view.doorOpen ? 'close' : 'open'}">${view.doorOpen ? '关闭柜门' : '打开柜门'}</button></div>
               ${slots ? '<div class="room-slots" aria-label="柜内设备">' + slots + '</div>' : ''}`
             : `<div class="acts"><button type="button" class="hud-btn" data-room-rack="${rack.id}">查看机柜内部</button></div>`;
           return `<h4>${rack.status === 'empty' ? '<span class="tag">空柜</span>' : U.statusTag(rack.status)} 机柜 ${rack.id}</h4>
@@ -630,12 +633,13 @@
         const model = twin?.roomModel;
         if (!roomTools || !model) return;
         roomTools.hidden = false;
-        const { level, rack, server, camera } = model.view;
+        const { level, rack, server, camera, expanded } = model.view;
         roomTools.dataset.level = level;
+        roomTools.dataset.expanded = String(Boolean(expanded));
         const atRoom = level === 'room';
         const crumbs = `<button type="button" class="hud-btn" data-room-back="room">机房总览</button>`;
         roomTools.querySelector('[data-room-path]').innerHTML = atRoom ? `<b>${model.room.name}</b>`
-          : level === 'rack' ? crumbs + `<span aria-current="page">机柜 ${rack.id}</span>`
+          : level === 'rack' ? crumbs + `<span aria-current="page">机柜 ${rack.id}${expanded ? ' · 展开视图' : ''}</span>`
           : level === 'server' ? crumbs + `<button type="button" class="hud-btn" data-room-back="rack">机柜 ${rack.id}</button><span aria-current="page">${server.device.code}</span>`
           : crumbs + `<span aria-current="page">${camera.name} · 三维视角</span>`;
         roomTools.querySelector('[data-room-layers]').hidden = !atRoom;
@@ -708,9 +712,10 @@
       info.addEventListener('click', event => {
         const button = event.target.closest('button');
         if (!button || mode !== 'room') return;
-        const { roomRack, roomServer, roomDismiss, roomDoor, roomTray, roomUnit } = button.dataset;
+        const { roomRack, roomServer, roomDismiss, roomDoor, roomTray, roomUnit, roomExpand } = button.dataset;
         if (roomRack) twin?.setRoomView('rack', roomRack);
         else if (roomServer) twin?.setRoomView('server', roomServer);
+        else if (roomExpand) twin?.setRoomExpanded(roomExpand === 'expand');
         else if (roomDoor) twin?.setRoomDoor(roomDoor === 'open');
         else if (roomTray) twin?.setRoomTray(roomTray === 'extend');
         else if (roomUnit) {
@@ -807,6 +812,10 @@
         if (sel.kind === 'tunnel') { drill('tunnel', sel.code); return; }
         if (sel.kind === 'roadsec') { drill('road', sel.code); return; }
         if (sel.kind === 'room') { drill('room', sel.code); return; }
+        if (sel.kind === 'room-rack' && twin?.setRoomView('rack', sel.code)) {
+          if (compactQuery?.matches) toggleOverlay('lists', false);
+          return;
+        }
         if (sel.kind === 'room-server' && twin?.setRoomView('server', sel.code)) return;
         if (sel.kind === 'room-camera' && twin?.setRoomView('camera', sel.code)) return;
         if (sel.kind === 'room-door' && twin?.setRoomDoor(!twin.roomModel?.view.doorOpen)) return;

@@ -733,6 +733,7 @@
     setRoomView(level, code, immediate, standalone) { return TwinRoom.select(this, level, code, immediate, standalone); }
     setRoomDoor(open) { return TwinRoom.setDoor(this, open); }
     setRoomTray(extend) { return TwinRoom.setTray(this, extend); }
+    setRoomExpanded(expanded) { return TwinRoom.setExpanded(this, expanded); }
     locateRoomAlarm(code) { return TwinRoom.locateAlarm(this, code); }
     updateRoomSim(dt) {
       const s = this.roomSim;

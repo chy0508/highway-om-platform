@@ -877,4 +877,7 @@
   .twin-wrap:has(.room-view-tools[data-level]:not([data-level="room"])) .twin-info {
     bottom: 72px;
   }
+  .twin-wrap:has(.room-view-tools[data-expanded="true"]) .twin-info {
+    max-height: min(198px, 26%);
+  }
 }
