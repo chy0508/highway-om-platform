@@ -160,7 +160,7 @@
     return board;
   }
 
-  function makeCamera(m) {
+  function makeCamera(m, offline = false) {
     const camera = new THREE.Group();
     box(camera, m.steel, 0, .53, 0, .33, .075, .25);
     tube(camera, m.fasteners, [0, .52, 0], [0, -.04, 0], .072);
@@ -172,9 +172,15 @@
     const collar = new THREE.CylinderGeometry(.20, .208, .107, 16).rotateZ(-Math.PI / 2);
     part(housing, collar, m.cabinet, .468, -.095, 0);
     const glass = new THREE.CylinderGeometry(.137, .137, .024, 18).rotateZ(-Math.PI / 2);
-    part(housing, glass, m.glass, .529, -.095, 0).name = '摄像机镜头';
+    part(housing, glass, offline ? finish(0x101418, .65) : m.glass, .529, -.095, 0).name = '摄像机镜头';
     const hood = new THREE.CylinderGeometry(.269, .252, .82, 16, 1, true, Math.PI, Math.PI).rotateZ(-Math.PI / 2);
     part(housing, hood, m.hood, .199, -.068, 0);
+    if (offline) {
+      const indicator = new THREE.MeshBasicMaterial({ color: 0xff514c, toneMapped: false });
+      part(camera, new THREE.SphereGeometry(.17, 12, 8), indicator, 0, .68, 0);
+      const ring = new THREE.TorusGeometry(.34, .045, 8, 22).rotateY(Math.PI / 2);
+      part(housing, ring, indicator, .571, -.095, 0);
+    }
     return camera;
   }
 
@@ -230,7 +236,8 @@
     const camera = makeCamera(m);
     [-8, -3, 3, 8].forEach((z, index) => {
       const code = 'CAM-10' + (index + 1);
-      addDevice(cameras, camera.clone(), code, '路段摄像机 ' + code, 20, 6.56, z, -Math.sign(z));
+      const model = code === roadScene.cameraFault?.code ? makeCamera(m, true) : camera.clone();
+      addDevice(cameras, model, code, '门架摄像机 ' + code, 20, 6.56, z, -Math.sign(z));
     });
     [-90, 70].forEach((x, index) => {
       const code = 'CAM-20' + (index + 1);

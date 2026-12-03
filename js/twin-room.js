@@ -121,6 +121,8 @@
     const shell = material(0xc9d1d4), white = material(0xdce1e2), base = material(0x22343f);
     const windowPane = material(0x637a85, { metalness: .15 });
     const rackMetal = material(0x29363e, { metalness: .24, roughness: .56 });
+    const frameMetal = material(0xaab9c1, { metalness: .19, roughness: .68 });
+    const rackTopMark = ink(0x68cbeb);
     const rail = material(0x71828b, { metalness: .42, roughness: .55 });
     const chassis = material(0x9baab0, { metalness: .32, roughness: .63 });
     const dark = material(0x121d24, { roughness: .88 });
@@ -357,10 +359,34 @@
       const stand = group(rackRows, '机柜 ' + rack.id);
       stand.position.set(rack.x, 0, rack.z);
       stand.rotation.y = rack.yaw;
+      const occupancy = rack.slots.length ? rack.slots.length + ' 台设备' : '空柜';
+      const target = { kind: 'room-rack', code: rack.id, name: '机柜 ' + rack.id + ' · ' + occupancy };
+      if (!rack.slots.length) {
+        const frame = group(stand, '空柜框架');
+        const beam = .13;
+        const postX = (rackWidth - beam) / 2;
+        const postZ = (rackDepth - beam) / 2;
+        const top = rackHeight - beam / 2;
+        box(frame, frameMetal, rackWidth, .11, rackDepth, 0, .055, 0);
+        for (const side of [-1, 1]) {
+          const x = side * postX;
+          const z = side * postZ;
+          box(frame, frameMetal, beam, rackHeight, beam, x, rackHeight / 2, postZ);
+          box(frame, frameMetal, beam, rackHeight, beam, x, rackHeight / 2, -postZ);
+          box(frame, frameMetal, beam, beam, rackDepth, x, top, 0);
+          box(frame, frameMetal, rackWidth - 2 * beam, beam, beam, 0, top, z);
+        }
+        frame.children.forEach(part => pick(part, target));
+        continue;
+      }
       pick(box(stand, rackMetal, rackWidth, rackHeight, rackDepth, 0, rackHeight / 2, 0),
-        { kind: 'room-rack', code: rack.id, name: '机柜 ' + rack.id });
+        target);
       box(stand, base, rackWidth - .08, .11, rackDepth + .02, 0, .06, 0);
       box(stand, rail, rackWidth + .022, .04, rackDepth, 0, rackHeight, 0);
+      const topMark = box(stand, rackTopMark, rackWidth - .32, .023, .27,
+        0, rackHeight + .032, .42, false);
+      topMark.name = '有设备顶标';
+      pick(topMark, target);
       for (const side of [-1, 1]) {
         box(stand, meshDoor, rackWidth - .09, 2.49, .024, 0, 1.34, side * (rackDepth / 2 + .014), false);
         box(stand, rail, .047, .38, .06, side * .64, 1.46, side * (rackDepth / 2 + .035), false);
@@ -589,13 +615,14 @@
       const scene = group(detail, '打开机柜 ' + rack.id);
       scene.position.set(rack.x, 0, rack.z);
       scene.rotation.y = rack.yaw;
+      const finish = rack.slots.length ? rackMetal : frameMetal;
       box(scene, base, 3.8, .18, 3.35, 0, -.12, .24);
       box(scene, rail, 3.81, .02, 3.36, 0, -.023, .24);
-      box(scene, rackMetal, rackWidth, .15, rackDepth, 0, .075, 0);
-      box(scene, rackMetal, rackWidth, .092, rackDepth, 0, rackHeight - .046, 0);
+      box(scene, finish, rackWidth, .15, rackDepth, 0, .075, 0);
+      box(scene, finish, rackWidth, .092, rackDepth, 0, rackHeight - .046, 0);
       box(scene, base, rackWidth - .09, 2.42, .066, 0, 1.34, -.71);
       for (const side of [-1, 1]) {
-        box(scene, rackMetal, .095, 2.49, 1.39, side * .777, 1.32, -.007);
+        box(scene, finish, .095, 2.49, 1.39, side * .777, 1.32, -.007);
         box(scene, rail, .077, 2.42, .142, side * .708, 1.35, .60);
         const numbers = new T.Mesh(railNumberGeometry, railNumbers);
         numbers.position.set(side * .706, railBottom + rackUnits * unitHeight / 2, .675);

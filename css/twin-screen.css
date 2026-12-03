@@ -663,8 +663,30 @@
 
 .room-rack-list > summary span {
   float: right;
-  color: #9cb5c4;
+  color: #bed7e4;
   font-size: 11px;
+}
+
+.room-rack-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 13px;
+  width: 100%;
+  padding-bottom: 3px;
+  color: #eef6fa;
+  font-weight: 600;
+}
+
+.room-rack-symbol {
+  flex: 0 0 13px;
+  height: 10px;
+  border: 1px solid #bccad2;
+  border-radius: 2px;
+}
+
+.room-rack-symbol[data-occupancy="occupied"] {
+  background: #29363e;
+  border-top: 3px solid #68cbeb;
 }
 
 .room-alarm-list {
@@ -743,6 +765,18 @@
   padding: 3px;
 }
 
+.room-rack-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  background: #152d43;
+  border-radius: 4px;
+  color: #dae8f0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .room-rack-items button {
   width: 100%;
   min-height: 30px;
@@ -779,11 +813,11 @@
 .room-led[data-rack-status="warn"] { background: #f1aa41; }
 .room-led[data-rack-status="offline"] { background: #dd574d; }
 
-.twin-info:has(.room-info-close) h4 {
+.twin-info:has(.twin-info-close) h4 {
   padding-right: 27px;
 }
 
-.twin-info:has(.room-info-close) .acts {
+.twin-info:has(.twin-info-close) .acts {
   flex-wrap: wrap;
 }
 
@@ -799,7 +833,7 @@
   background: rgba(125, 46, 49, .16);
 }
 
-.twin-info .room-info-close {
+.twin-info .twin-info-close {
   position: absolute;
   top: 8px;
   right: 8px;

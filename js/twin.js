@@ -38,7 +38,10 @@
   /* 重点路段（可下钻的道路孪生场景） */
   const ROAD_SCENES = [
     { id: 'RS-HUB', name: '青龙枢纽互通', km: 8.0, desc: '互通立交 · 情报板/摄像机密集区' },
-    { id: 'RS-QL', name: '青岭隧道外路段', km: 17.2, desc: '隧道衔接段 · 洞口情报板/车速反馈' },
+    {
+      id: 'RS-QL', name: '青岭隧道外路段', km: 17.2, desc: '隧道衔接段 · 洞口情报板/车速反馈',
+      cameraFault: { code: 'CAM-104', status: 'offline', reason: '视频流中断', handling: '待处置' }
+    },
     { id: 'RS-NL', name: '南岭隧道外路段', km: 30.6, desc: '长下坡衔接段 · 气象检测/摄像机' }
   ];
   const FEATURE_NODES = [
@@ -491,14 +494,37 @@
       this.roadFocus = new Map();
       for (const { model, code, name, facing } of roadModels.devices) {
         this.roadFocus.set(code, { position: model.position, facing });
+        const fault = rs.cameraFault?.code === code ? rs.cameraFault : null;
+        const selection = { kind: 'device', code, name };
+        if (fault) {
+          selection.status = fault.status;
+          selection.name += ' · ' + D.STATUS[fault.status].name;
+        }
         model.traverse(object => {
           if (!object.isMesh) return;
-          object.userData = { kind: 'device', code, name };
+          object.userData = selection;
           this.pickables.push(object);
         });
+        if (fault) {
+          const { x, y, z } = model.position;
+          const accent = '#ff7479';
+          const alert = this.addLabel(code + ' · 摄像机离线', accent, fault.reason + ' · ' + fault.handling, x, y + 4.9, z, .041);
+          alert.userData = selection;
+          alert.material.sizeAttenuation = false;
+          alert.material.depthWrite = false;
+          alert.renderOrder = 3;
+          const leader = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, .85, 0), new THREE.Vector3(0, 4.9, 0)]),
+            new THREE.LineBasicMaterial({ color: accent, depthTest: false, depthWrite: false })
+          );
+          roadModels.cameras.add(alert, leader);
+          leader.position.copy(model.position);
+          this.labelSprites.push(leader);
+          this.pickables.push(alert);
+        }
       }
       this.addLabel('情报板 VMS-01/02', '#39ff8e', '', -40, 10, 0, 1.85);
-      this.addLabel('摄像机 CAM-101~104', '#7fb0ff', '', 20, 9.1, 0, 1.85);
+      if (!rs.cameraFault) this.addLabel('摄像机 CAM-101~104', '#7fb0ff', '', 20, 9.1, 0, 1.85);
 
       const met = new THREE.Group();
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(.18, .24, 8, 8),

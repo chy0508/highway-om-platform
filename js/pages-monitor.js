@@ -313,6 +313,7 @@
       let labelsBeforePortal;
       let buildSeq = 0;
       const ROAD = Twin.ROAD_SCENES;
+      const currentRoad = () => ROAD.find(road => road.id === sceneKey);
       const compactQuery = screen ? U.compactCockpit : null;
       const switchControl = (label, attributes, checked = true) => {
         const cls = `switch${checked ? ' on' : ''}`;
@@ -711,8 +712,13 @@
       });
       info.addEventListener('click', event => {
         const button = event.target.closest('button');
-        if (!button || mode !== 'room') return;
-        const { roomRack, roomServer, roomDismiss, roomDoor, roomTray, roomUnit, roomExpand } = button.dataset;
+        if (!button) return;
+        if (button.hasAttribute('data-twin-info-dismiss')) {
+          info.classList.remove('show');
+          return;
+        }
+        if (mode !== 'room') return;
+        const { roomRack, roomServer, roomDoor, roomTray, roomUnit, roomExpand } = button.dataset;
         if (roomRack) twin?.setRoomView('rack', roomRack);
         else if (roomServer) twin?.setRoomView('server', roomServer);
         else if (roomExpand) twin?.setRoomExpanded(roomExpand === 'expand');
@@ -722,14 +728,21 @@
           const code = twin?.roomModel?.view.server?.device.code;
           if (code) twin.setRoomView('server', code, true, roomUnit === 'standalone');
         }
-        else if (roomDismiss !== undefined) info.classList.remove('show');
       });
       function showInfo(sel) {
         let html = '';
+        const road = mode === 'road' ? currentRoad() : null;
+        const fault = road?.cameraFault;
         if (sel.kind?.startsWith('room-')) {
           html = roomInfo(sel);
         } else if (sel.kind === 'schematic') {
           html = `<h4>${sel.name || '场景对象'}</h4><div class="row">结构构件 · 该对象尚未关联设备档案</div>`;
+        } else if (sel.kind === 'device' && fault?.code === sel.code) {
+          html = `<button type="button" class="hud-btn twin-info-close" data-twin-info-dismiss aria-label="关闭故障详情">×</button>
+            <h4><span class="tag err">${D.STATUS[fault.status].name}</span> 门架摄像机 ${fault.code}</h4>
+            <div class="row"><span>位置</span><b>${road.name} · ${D.kmText(road.km)}</b></div>
+            <div class="row"><span>故障现象</span><b>${fault.reason}</b></div>
+            <div class="row"><span>处置状态</span><b>${fault.handling}</b></div>`;
         } else if (sel.kind === 'device') {
           const d = D.byCode[sel.code];
           if (!d) {
@@ -802,7 +815,7 @@
             }[type];
             if (measurements) html += `<div class="row"><span>${measurements[0]}</span><b>${measurements[1]}</b></div>`;
           }
-          html = '<button type="button" class="hud-btn room-info-close" data-room-dismiss aria-label="关闭设备详情">×</button>' + html;
+          html = '<button type="button" class="hud-btn twin-info-close" data-twin-info-dismiss aria-label="关闭设备详情">×</button>' + html;
         }
         info.innerHTML = html;
         info.classList.add('show');
@@ -875,8 +888,18 @@
             const room = D.ROOMS.find(item => item.id === sceneKey);
             lb.innerHTML = focusRows(D.devices.filter(d => d.place === room?.name).map(d => [d.code, d.name]));
           } else {
-            const count = model.racks.filter(rack => rack.slots.length).length;
-            const rows = [...model.racks].sort((a, b) => Number(!a.slots.length) - Number(!b.slots.length));
+            const occupied = model.racks.filter(rack => rack.slots.length);
+            const empty = model.racks.filter(rack => !rack.slots.length);
+            const rackGroups = [
+              { label: '有设备', style: 'occupied', racks: occupied },
+              { label: '空柜', style: 'empty', racks: empty }
+            ];
+            el.querySelector('#twin-legend').innerHTML = `<div class="room-rack-key">
+              ${rackGroups.map(({ label, style, racks }) => `<div class="li">
+                <i class="room-rack-symbol" data-occupancy="${style}" aria-hidden="true"></i>
+                ${label} ${racks.length} 柜
+              </div>`).join('')}
+            </div>` + roomStatusLegend;
             const alerts = [...model.alerts.values()].sort((a, b) => b.score - a.score);
             const alarmList = alerts.length ? `<section class="room-alarm-list" id="room-alarm-list" aria-label="机房故障告警">
               <h4>故障告警 <span>${alerts.length}</span></h4>
@@ -887,10 +910,13 @@
               </button>`).join('')}
             </section>` : '';
             lb.innerHTML = alarmList + `<details class="room-rack-list" id="room-rack-list">
-              <summary>机柜列表 <span>${count} / ${model.racks.length} 个在用</span></summary>
-              <div class="room-rack-items">${rows.map(rack => `<button type="button" data-room-rack="${rack.id}">
-                <i class="room-led" data-rack-status="${rack.status}"></i><b>${rack.id}</b><span>${rack.slots.length ? rack.slots.length + ' 台设备' : '空柜'}</span>
-              </button>`).join('')}</div>
+              <summary>机柜列表 <span>有设备 ${occupied.length} · 空柜 ${empty.length}</span></summary>
+              <div class="room-rack-items">${rackGroups.filter(group => group.racks.length).map(({ label, style, racks }) => `
+                <div class="room-rack-group-title"><i class="room-rack-symbol" data-occupancy="${style}" aria-hidden="true"></i>${label} ${racks.length} 柜</div>
+                ${racks.map(rack => `<button type="button" data-room-rack="${rack.id}">
+                  <i class="room-led" data-rack-status="${rack.status}" aria-hidden="true"></i><b>${rack.id}</b><span>${rack.slots.length ? rack.slots.length + ' 台设备' : '空柜'}</span>
+                </button>`).join('')}
+              `).join('')}</div>
             </details>` + focusRows([...model.equipment].map(([code, node]) => {
               const d = D.byCode[code];
               return [code, (d && d.status !== 'online' ? '⚠ ' : '') + node.name + ' · ' + code];
@@ -912,6 +938,8 @@
           const objs = mode === 'tunnel'
             ? [['JF-01', '射流风机 JF-01'], ['JF-02', '射流风机 JF-02'], ['JF-03', '射流风机 JF-03'], ['JF-04', '射流风机 JF-04'], ['Z-03', 'Z-03 照明分区 · '+lightingStatus()], ['CAM-01', '摄像机 CAM-01 · '+D.STATUS[D.byCode['CAM-01'].status].name], ['CAB-03', '外场机柜 CAB-03'], ['PDB-02', '照明配电柜 PDB-02']]
             : [['VMS-01', '情报板 VMS-01'], ['VMS-02', '情报板 VMS-02'], ['CAM-101', '门架摄像机 CAM-101'], ['CAM-201', '路侧摄像机 CAM-201'], ['MET-01', '气象检测器 MET-01']];
+          const fault = mode === 'road' ? currentRoad()?.cameraFault : null;
+          if (fault) objs.splice(3, 0, [fault.code, '⚠ 门架摄像机 ' + fault.code + ' · ' + D.STATUS[fault.status].name]);
           lb.innerHTML = focusRows(objs);
         }
         lb.querySelectorAll('[data-focus]').forEach(item => item.addEventListener('click', () => focusFromList(item)));
@@ -1033,6 +1061,8 @@
           const rows = registry ? tunnelAssets().map(d => [d.code, d.type, D.STATUS[d.status].name]) : mode === 'tunnel'
             ? [['JF-01', '射流风机', '运行'], ['JF-02', '射流风机', '运行'], ['JF-03', '射流风机', '运行'], ['JF-04', '射流风机', '运行'], ['Z-03', '照明分区', '异常'], ['CAM-01', '洞内摄像机', '离线'], ['CAB-03', '外场机柜', '异常'], ['PDB-02', '照明配电柜', '异常'], ['COVI-01', 'CO/VI检测器', '在线'], ['SOS-01', '紧急电话/消火栓', '在线']]
             : [['VMS-01', '门架情报板', '在线'], ['VMS-02', '门架情报板', '在线'], ['CAM-101', '门架摄像机', '在线'], ['CAM-102', '门架摄像机', '在线'], ['CAM-201', '路侧摄像机', '在线'], ['MET-01', '气象检测器', '在线']];
+          const fault = mode === 'road' ? currentRoad()?.cameraFault : null;
+          if (fault) rows.splice(4, 0, [fault.code, '门架摄像机', D.STATUS[fault.status].name]);
           if (mode === 'tunnel' && !registry) {
             rows.forEach(row => { if (D.byCode[row[0]]) row[2] = D.STATUS[D.byCode[row[0]].status].name; });
             rows.find(row => row[0] === 'Z-03')[2] = lightingStatus();
@@ -1103,6 +1133,9 @@
         syncNearView();
         syncStatus();
       }
+      const roomStatusLegend = '<div class="li"><span class="cd" style="background:#2bb6a1"></span>在线</div>'
+        + '<div class="li"><span class="cd" style="background:#f1aa41"></span>异常</div>'
+        + '<div class="li"><span class="cd" style="background:#dd574d"></span>离线</div>';
       function buildTwin() {
         const seq = ++buildSeq;
         if (twin) { twin.destroy(); twin = null; }
@@ -1111,7 +1144,7 @@
         el.querySelector('#twin-legend').innerHTML = mode === 'macro'
           ? Object.keys(D.CATS).map(c => `<div class="li"><span class="cd" style="background:${D.CATS[c].color}"></span>${D.CATS[c].name}</div>`).join('')
           : mode === 'room'
-            ? '<div class="li"><span class="cd" style="background:#2bb6a1"></span>在线机柜</div><div class="li"><span class="cd" style="background:#f1aa41"></span>异常</div><div class="li"><span class="cd" style="background:#dd574d"></span>离线</div><div class="li"><span class="cd" style="background:#658398"></span>空柜</div>'
+            ? roomStatusLegend
             : mode === 'tunnel'
               ? '<div class="li"><span class="cd" style="background:#ffd28a"></span>照明分区</div><div class="li"><span class="cd" style="background:#4fd8f0"></span>风机与控制设备</div>'
               : '<div class="li"><span class="cd" style="background:#39ff8e"></span>情报板 / 车流</div><div class="li"><span class="cd" style="background:#ffc46b"></span>弧臂路灯 / 中央分隔带</div><div class="li"><span class="cd" style="background:#7fb0ff"></span>摄像机 / 气象检测</div>';
@@ -1159,7 +1192,8 @@
           }
           if (focusCode) {
             const d = D.byCode[focusCode];
-            if (d && !twin.roomModel?.slots.has(d.code)) showInfo({ kind: 'device', code: d.code });
+            if (mode === 'road' && currentRoad()?.cameraFault?.code === focusCode) showInfo({ kind: 'device', code: focusCode });
+            else if (d && !twin.roomModel?.slots.has(d.code)) showInfo({ kind: 'device', code: d.code });
             else if (mode === 'tunnel' && sceneKey === 'QL' && params.focus === 'Z-03')
               showInfo({ kind: 'zone', code: 'Z-03', name: 'Z-03 照明分区' });
           }
