@@ -571,6 +571,8 @@
         const roomModel = twin?.roomModel;
         if (!roomModel) return '';
         const row = (label, value) => `<div class="row"><span>${label}</span><b>${value}</b></div>`;
+        const unitRange = (start, units) => 'U' + start + (units > 1 ? '–U' + (start + units - 1) : '');
+        const slotTag = slot => slot.layoutOnly ? '<span class="tag">已安装</span>' : U.statusTag(slot.device.status);
         if (sel.kind === 'room-rack') {
           const rack = roomModel.byRack.get(sel.code);
           if (!rack) return '';
@@ -578,9 +580,9 @@
           const alarms = rack.slots.reduce((total, slot) => total + slot.device.alarms.filter(alarm => alarm.status === 'active').length, 0);
           const view = roomModel.view;
           const inside = view.level === 'rack' && view.rack.id === rack.id;
-          const slots = rack.slots.map(({ device, start, units }) => `
-            <button type="button" class="room-slot" data-room-server="${device.code}">
-              <span class="room-unit">U${start}–${start + units - 1}</span><span><b>${device.code}</b><small>${device.type}</small></span>${U.statusTag(device.status)}
+          const slots = rack.slots.map(slot => `
+            <button type="button" class="room-slot" data-room-server="${slot.device.code}">
+              <span class="room-unit">${unitRange(slot.start, slot.units)}</span><span><b>${slot.device.code}</b><small>${slot.device.type}</small></span>${slotTag(slot)}
             </button>`).join('');
           const expand = rack.slots.length ? `<button type="button" class="hud-btn on"
             data-room-expand="${view.expanded ? 'reset' : 'expand'}">${view.expanded ? '复位设备' : '展开设备'}</button>` : '';
@@ -589,7 +591,7 @@
               ${slots ? '<div class="room-slots" aria-label="柜内设备">' + slots + '</div>' : ''}`
             : `<div class="acts"><button type="button" class="hud-btn" data-room-rack="${rack.id}">查看机柜内部</button></div>`;
           return `<h4>${rack.status === 'empty' ? '<span class="tag">空柜</span>' : U.statusTag(rack.status)} 机柜 ${rack.id}</h4>
-            ${row('机房', roomModel.room.name)}${row('设备数量', rack.slots.length + ' 台')}${row('U 位占用', used + ' / 42 U')}
+            ${row('机房', roomModel.room.name)}${row('设备数量', rack.slots.length + ' 台')}${row('U 位占用', used + ' / 42 U' + (used === 42 ? ' · 满柜' : ''))}
             ${rack.slots.length ? row('设备告警', alarms + ' 条') + row('冷通道温度（模型）', twin.roomSim.coldAisle.toFixed(1) + ' ℃') : ''}
             ${actions}`;
         }
@@ -602,10 +604,12 @@
             ? '<button type="button" class="hud-btn" data-room-unit="mounted">柜内视图</button>'
             : `<button type="button" class="hud-btn on" data-room-tray="${extracted ? 'retract' : 'extend'}">${extracted ? '收回服务器' : '拉出服务器'}</button>
               <button type="button" class="hud-btn" data-room-unit="standalone">单机视图</button>`;
-          return `<h4>${U.statusTag(device.status)} ${device.name}</h4>
-            ${row('设备编码', device.code)}${row('机柜 / U 位', rack.id + ' · U' + start + '–U' + (start + units - 1))}
-            ${row('设备类型', device.type)}${row('设备型号', device.model)}${row('最近数据', D.fmtTime(device.lastComm))}
-            <div class="acts">${controls}<button type="button" class="hud-btn" onclick="UI.openDevice('${device.code}')">设备档案</button></div>`;
+          const telemetry = slot.layoutOnly ? '' : row('最近数据', D.fmtTime(device.lastComm));
+          const record = slot.layoutOnly ? '' : `<button type="button" class="hud-btn" onclick="UI.openDevice('${device.code}')">设备档案</button>`;
+          return `<h4>${slotTag(slot)} ${device.name}</h4>
+            ${row('设备编码', device.code)}${row('机柜 / U 位', rack.id + ' · ' + unitRange(start, units))}
+            ${row('设备类型', device.type)}${row(slot.layoutOnly ? '设备规格' : '设备型号', device.model)}${telemetry}
+            <div class="acts">${controls}${record}</div>`;
         }
         if (sel.kind === 'room-sensor') {
           const sim = twin.roomSim;

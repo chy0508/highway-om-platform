@@ -50,7 +50,7 @@
     { id: 'hub', type: '枢纽', name: '青龙枢纽互通', km: 8, offset: -28, color: '#ffd29b', icon: 'map' }
   ];
 
-  function labelTexture(text, color, sub, three = window.THREE) {
+  function labelTexture(text, color, sub, three = window.THREE, background = 'rgba(8,26,51,0.82)') {
     const c = document.createElement('canvas');
     const ctx = c.getContext('2d');
     const fs = 30;
@@ -58,7 +58,7 @@
     const w = Math.ceil(ctx.measureText(text).width) + 36;
     c.width = w; c.height = sub ? 84 : 56;
     const g = c.getContext('2d');
-    g.fillStyle = 'rgba(8,26,51,0.82)';
+    g.fillStyle = background;
     g.beginPath(); g.roundRect ? g.roundRect(0, 0, c.width, c.height, 10) : g.rect(0, 0, c.width, c.height); g.fill();
     g.strokeStyle = color; g.lineWidth = 2; g.stroke();
     g.font = `600 ${fs}px "Microsoft YaHei", sans-serif`;
@@ -79,6 +79,30 @@
     if (ring) { g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.lineWidth = 2; g.strokeStyle = ring; g.stroke(); }
     const t = new THREE.CanvasTexture(c); t.minFilter = THREE.LinearFilter;
     return t;
+  }
+  function warningPinTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    ctx.beginPath();
+    ctx.arc(48, 48, 41, 0, Math.PI * 2);
+    ctx.fillStyle = '#c51e31';
+    ctx.fill();
+    ctx.strokeStyle = '#551321';
+    ctx.lineWidth = 10;
+    ctx.stroke();
+    ctx.strokeStyle = '#fff4f3';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 66px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('!', 48, 49);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.encoding = THREE.sRGBEncoding;
+    texture.minFilter = THREE.LinearFilter;
+    return texture;
   }
   /* 共享几何/材质缓存（复用，避免重复创建） */
   const GEO = {};
@@ -206,9 +230,9 @@
       const col = this.scene.background;
       this.scene.fog = new THREE.Fog(col.getHex(), base[0] * f, base[1] * f);
     }
-    addLabel(text, color, sub, x, y, z, scale) {
+    addLabel(text, color, sub, x, y, z, scale, background) {
       const THREE = this.three || window.THREE;
-      const lb = labelTexture(text, color, sub, THREE);
+      const lb = labelTexture(text, color, sub, THREE, background);
       const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: lb.tex, transparent: true, depthTest: false }));
       spr.scale.set(lb.aspect * scale, scale, 1);
       spr.position.set(x, y, z);
@@ -507,20 +531,34 @@
         });
         if (fault) {
           const { x, y, z } = model.position;
-          const accent = '#ff7479';
-          const alert = this.addLabel(code + ' · 摄像机离线', accent, fault.reason + ' · ' + fault.handling, x, y + 4.9, z, .041);
-          alert.userData = selection;
+          const pinHeight = 1.05, cardHeight = 5.1;
+          const overlaySelection = { ...selection, hideTip: true };
+          const alert = this.addLabel(code + ' · 摄像机离线', '#fff0ef', fault.reason + ' · ' + fault.handling,
+            x, y + cardHeight, z, .052, '#a71928');
+          alert.userData = overlaySelection;
+          alert.material.map.encoding = THREE.sRGBEncoding;
           alert.material.sizeAttenuation = false;
           alert.material.depthWrite = false;
+          alert.material.fog = false;
           alert.renderOrder = 3;
-          const leader = new THREE.Line(
-            new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, .85, 0), new THREE.Vector3(0, 4.9, 0)]),
-            new THREE.LineBasicMaterial({ color: accent, depthTest: false, depthWrite: false })
+          const pin = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: warningPinTexture(), sizeAttenuation: false, depthTest: false, depthWrite: false,
+            fog: false, transparent: true
+          }));
+          pin.position.set(x, y + pinHeight, z);
+          pin.scale.set(.032, .032, 1);
+          pin.userData = overlaySelection;
+          pin.renderOrder = 4;
+          const leader = new THREE.Mesh(
+            new THREE.CylinderGeometry(.065, .065, cardHeight - pinHeight, 8),
+            new THREE.MeshBasicMaterial({ color: new THREE.Color('#e42b3d').convertSRGBToLinear(),
+              depthTest: false, depthWrite: false, fog: false, transparent: true })
           );
-          roadModels.cameras.add(alert, leader);
-          leader.position.copy(model.position);
-          this.labelSprites.push(leader);
-          this.pickables.push(alert);
+          leader.position.set(x, y + (cardHeight + pinHeight) / 2, z);
+          leader.renderOrder = 2;
+          roadModels.cameras.add(alert, pin, leader);
+          this.labelSprites.push(pin, leader);
+          this.pickables.push(alert, pin);
         }
       }
       this.addLabel('情报板 VMS-01/02', '#39ff8e', '', -40, 10, 0, 1.85);
@@ -847,13 +885,13 @@
       const tip = this.el.querySelector('.twin-tip');
       if (hit && hit.userData && hit.userData.name) {
         this.renderer.domElement.style.cursor = 'pointer';
-        if (tip) {
+        if (tip && !hit.userData.hideTip) {
           tip.style.display = 'block';
           tip.textContent = hit.userData.name + (hit.userData.kind === 'tunnel' || hit.userData.kind === 'roadsec' ? '（点击下钻）' : '');
           const rect = this.el.getBoundingClientRect();
           tip.style.left = (ev.clientX - rect.left + 14) + 'px';
           tip.style.top = (ev.clientY - rect.top + 10) + 'px';
-        }
+        } else this.hideTip();
       } else { this.renderer.domElement.style.cursor = 'grab'; this.hideTip(); }
     }
     hideTip() { const t = this.el.querySelector('.twin-tip'); if (t) t.style.display = 'none'; }

@@ -56,7 +56,7 @@
     parent.add(mesh);
   }
 
-  function rackPlan(roomDevices) {
+  function rackPlan(roomDevices, roomId) {
     const racks = rowPositions.flatMap((z, row) => columnPositions.map((x, col) => ({
       id: String.fromCharCode(65 + row) + '-' + String(col + 1).padStart(2, '0'),
       x, z, row, yaw: row % 2 ? Math.PI : 0, slots: [], status: 'empty'
@@ -77,6 +77,28 @@
       rack.status = rack.slots.some(item => item.device.status === 'offline') ? 'offline'
         : rack.slots.some(item => item.device.status === 'warn') ? 'warn' : 'online';
     });
+    for (const rack of racks) {
+      if (!rack.slots.length) continue;
+      const existing = new Map(rack.slots.map(slot => [slot.start, slot]));
+      for (let start = 1; start <= rackUnits;) {
+        const installed = existing.get(start);
+        if (installed) {
+          start += installed.units;
+          continue;
+        }
+        const units = start === rackUnits || existing.has(start + 1) ? 1 : 2;
+        const code = roomId + '-' + rack.id + '-U' + String(start).padStart(2, '0');
+        const device = {
+          code, name: '应用服务器', type: '应用服务器',
+          model: units + 'U 机架式', status: 'online', alarms: []
+        };
+        const slot = { device, start, units, rack, layoutOnly: true };
+        rack.slots.push(slot);
+        slots.set(code, slot);
+        start += units;
+      }
+      rack.slots.sort((a, b) => a.start - b.start);
+    }
     return { racks, slots };
   }
 
@@ -106,7 +128,7 @@
 
   function create(twin, room) {
     const roomDevices = D.devices.filter(device => device.place === room.name);
-    const { racks, slots } = rackPlan(roomDevices);
+    const { racks, slots } = rackPlan(roomDevices, room.id);
     const alarmRecords = new Map(roomDevices.map(alarmForDevice).filter(Boolean).map(record => [record.device.code, record]));
     const world = group(twin.scene, room.name + ' · 剖切模型');
     const detail = group(twin.scene, '机柜与服务器近景');
@@ -638,6 +660,9 @@
       pick(box(door, meshDoor, rackWidth, 2.52, .066, rackWidth / 2, 1.32, 0),
         { kind: 'room-door', code: rack.id, name: '开关机柜门' });
       box(door, rail, .068, .42, .10, rackWidth - .18, 1.30, .061);
+      const count = rack.slots.length;
+      const spreadRange = Math.min(1.14, Math.max(0, count - 1) * .57);
+      const lowerSpread = Math.min(spreadRange / 2, ((rack.slots[0]?.start ?? 1) - 1) * unitHeight);
       const trays = new Map(rack.slots.map((slot, index) => {
         const y = slotY(slot);
         const unit = server(scene, slot, y, true);
@@ -645,12 +670,11 @@
           box(scene, dark, .056, .025, 1.34, side * .762, y - .018, -.005, false);
           box(unit, rail, .036, .023, 1.26, side * .734, -.018, -.078, false);
         }
-        const count = rack.slots.length;
         const order = count > 1 ? index / (count - 1) : .5;
-        const offsetY = (order - .5) * (count > 1 ? Math.min(1.14, .57 * (count - 1)) : 0);
+        const offsetY = order * spreadRange - lowerSpread;
         const offsetZ = .30 + (1 - order) * .31;
-        return [slot.device.code, { unit, y, offsetY, offsetZ, extension: 0, spread: 0,
-          ...explodedCallout(scene, unit, slot) }];
+        const callout = slot.layoutOnly ? {} : explodedCallout(scene, unit, slot);
+        return [slot.device.code, { unit, y, offsetY, offsetZ, extension: 0, spread: 0, ...callout }];
       }));
       model.rackMotion.set(scene, { door, openness: 0, trays });
       return scene;
@@ -742,9 +766,9 @@
     const sin = Math.sin(rack.yaw), cos = Math.cos(rack.yaw);
     return {
       x: rack.x + across * cos + forward * sin,
-      y: 1.32 - .78 * narrow,
+      y: (expanded ? 1.44 : 1.32) - .78 * narrow,
       z: rack.z - across * sin + forward * cos,
-      r: expanded ? Math.max(5.82, (4.22 + 1.34 * narrow) / fit) : Math.max(4.6, (3.42 + .58 * narrow) / fit),
+      r: expanded ? Math.max(6.4, (4.22 + 1.34 * narrow) / fit) : Math.max(4.6, (3.42 + .58 * narrow) / fit),
       theta: rack.yaw + (expanded ? .44 : .33),
       phi: expanded ? 1.19 : 1.24
     };
@@ -772,8 +796,8 @@
         pose = { x: rack.x, y: .14 - .76 * narrow, z: rack.z,
           r: Math.max(2.83, (2.68 + .52 * narrow) / fit), theta: rack.yaw + .53, phi: 1.12 };
       } else if (server) {
-        pose = { x: rack.x + .88 * Math.sin(rack.yaw), y: slotY(server) + .18 - .65 * narrow,
-          z: rack.z + .88 * Math.cos(rack.yaw), r: Math.max(3.72, (3.16 + .44 * narrow) / fit),
+        pose = { x: rack.x + .88 * Math.sin(rack.yaw), y: T.MathUtils.lerp(1.32, slotY(server), .22) - .65 * narrow,
+          z: rack.z + .88 * Math.cos(rack.yaw), r: Math.max(5.05, (3.7 + .56 * narrow) / fit),
           theta: rack.yaw + .48, phi: 1.19 };
       } else {
         pose = cabinetPose(rack, twin.camera.aspect, next.expanded);
@@ -801,8 +825,10 @@
           tray.spread = 0;
           tray.unit.position.set(0, tray.y, seatedPosition);
           tray.unit.visible = false;
-          tray.guide.visible = false;
-          tray.plaque.visible = false;
+          if (tray.guide) {
+            tray.guide.visible = false;
+            tray.plaque.visible = false;
+          }
         }
       }
     }
@@ -857,6 +883,7 @@
     const y = tray.y + tray.offsetY * separated;
     const z = seatedPosition + trayTravel * outward + tray.offsetZ * separated;
     tray.unit.position.set(0, y, z);
+    if (!tray.guide) return;
     const points = tray.guide.geometry.attributes.position;
     points.setXYZ(0, .75, tray.y, .69);
     points.setXYZ(1, .93, tray.y + (y - tray.y) * .35, .71 + z * .64);
@@ -891,8 +918,10 @@
         positionTray(tray, extension, spread);
         trayMoving = true;
       }
-      tray.guide.visible = spread > .14;
-      tray.plaque.visible = tray.guide.visible && twin.labelsOn;
+      if (tray.guide) {
+        tray.guide.visible = spread > .14;
+        tray.plaque.visible = tray.guide.visible && twin.labelsOn;
+      }
       anyTrayOut ||= extension > 0;
     }
     const openness = T.MathUtils.clamp(motion.openness + (view.doorOpen || anyTrayOut ? 1 : -1) * speed * 1.65, 0, 1);
