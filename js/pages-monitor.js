@@ -25,26 +25,28 @@
     const routes = D.SECTIONS.map(section => {
       const pending = current.filter(event => D.sectionOf(event.km)===section).length;
       const scene = Twin.ROAD_SCENES.find(item=>D.sectionOf(item.km)===section);
-      const link = scene ? '#/gis?mode=road&scene='+scene.id : '#/gis?mode=macro';
+      const tunnel = D.TUNNELS.find(item => D.sectionOf(item.start) === section);
+      const target = scene ? { mode: 'road', scene: scene.id } : tunnel ? { mode: 'tunnel', scene: tunnel.id } : { mode: 'macro' };
+      const link = U.moduleHref('gis', target);
       return `<a class="triplet route-row" href="${link}" title="${section.name}"><span><i></i>${section.name.replace(/^K\S+ /,'')}</span><b>${section.to-section.from}</b>
         <span class="${pending?'orange':''}">${pending || '—'}</span></a>`;
     }).join('');
     const facilities = [['收费设施','toll','road'],['监控设施','monitor','cam'],['隧道机电','tunnel','fan'],['内场机房','room','db']];
     const infra = facilities.map(([label,key,icon])=>{
       const stat = D.catStats[key];
-      return `<a href="#/devices?cat=${key}"><span class="facility-label">${U.icon(icon,12)}${label}</span><b>${stat.total}</b><b>${stat.online}</b>
+      return `<a href="${U.moduleHref('devices', { cat: key })}"><span class="facility-label">${U.icon(icon,12)}${label}</span><b>${stat.total}</b><b>${stat.online}</b>
         <span class="${stat.warn+stat.offline?'orange':''}">${stat.warn+stat.offline}</span></a>`;
     }).join('');
     const systems = categories.map(([key,meta])=>{
       const stat = D.catStats[key];
       const ratio = stat.online/stat.total*100;
       const trend = D.series('system-'+key,9,7,3,{fix:1});
-      return `<a href="#/devices?cat=${key}"><span>${meta.name}</span>${spark(trend)}<b>${ratio.toFixed(1)}%</b></a>`;
+      return `<a href="${U.moduleHref('devices', { cat: key })}"><span>${meta.name}</span>${spark(trend)}<b>${ratio.toFixed(1)}%</b></a>`;
     }).join('');
     const composition = categories.map(([key,meta])=>{
       const count = D.catStats[key].total;
       const share = (count/total*100).toFixed(1);
-      return `<a href="#/devices?cat=${key}"><span>${meta.name}</span><b>${cockpitNumber(count)}</b>
+      return `<a href="${U.moduleHref('devices', { cat: key })}"><span>${meta.name}</span><b>${cockpitNumber(count)}</b>
         <i style="--percent:${share}%;--geo-blue:${meta.color};--geo-teal-strong:${meta.color}"></i><small>${share}%</small></a>`;
     }).join('');
     let cumulative = 0;
@@ -56,15 +58,14 @@
     const ring = `<div class="device-ring" aria-hidden="true" style="background:conic-gradient(${slices.join(',')})"></div>`;
     const events = D.events.map(event=>{
       const finished = !current.includes(event);
-      const link = '#/'+event.page+'?'+new URLSearchParams({id:event.id});
-      return `<a class="fault-line" href="${link}" aria-label="${event.name}">
-        <span title="${event.name}"><i class="${finished?'done':event.level==='严重'?'waiting':'doing'}"></i>${event.name}</span>
-        <span title="${event.place}">${event.place}</span><time>${D.fmtTime(event.time).slice(-5)}</time>
-        <b class="${finished?'':'orange'}">${finished?'已恢复':'待处置'}</b></a>`;
+      const severity = finished ? 'resolved' : event.level === '严重' ? 'critical' : 'warning';
+      return `<a class="fault-line" data-severity="${severity}" href="${U.moduleHref('diagnosis', { id: event.id, view: 'summary' })}">
+        <strong>${event.name}</strong><b>${finished ? '已恢复' : event.level === '严重' ? '严重 · 待处置' : '待处置'}</b>
+        <small>${event.place}</small><time>${D.fmtTime(event.time, 'hm')}</time></a>`;
     }).join('');
     return {
       left: panel('养护路线','road',`<div class="route-matrix"><div class="triplet table-label"><span>路线名称</span><span>里程 / km</span><span>待办</span></div>
-        <div class="route-scroll">${routes}</div></div>`,'<a href="#/gis?mode=macro">路网总览 ›</a>','routes-panel')
+        <div class="route-scroll">${routes}</div></div>`,`<a href="${U.moduleHref('gis', {mode:'macro'})}">路网总览 ›</a>`,'routes-panel')
         + panel('沿线设施','dev',`<div class="infra-table"><div class="table-label"><span>设施</span><span>纳管</span><span>在线</span><span>异常</span></div>${infra}</div><button type="button" class="camera-preview" data-video-preview><span>${U.icon('play',14)} 隧道照明预警视频</span></button>`,
           '<button type="button" class="video-link" data-video-preview>查看视频 ›</button>')
         + panel('关键系统状态','diag',`<div class="systems">${systems}</div>`,'<small>在线率</small>')
@@ -72,8 +73,7 @@
       right: panel('故障处置','bell',`<div class="fault-summary"><div><strong>${current.length}</strong><span>当前待处置</span></div>
         <div><strong>${resolved}</strong><span>已恢复</span></div>
         <div class="closure-ratio" style="--closure:${percent}%"><strong>${percent}%</strong><span>列表闭环率</span></div></div>
-        <div class="fault-line table-label"><span>事件</span><span>点位 / 路线</span><span>时间</span><span>状态</span></div>
-        <div class="fault-scroll">${events}</div>`,'<a href="#/diagnosis">智能诊断 ›</a>','fault-panel')
+        <div class="fault-scroll">${events}</div>`,`<a href="${U.moduleHref('diagnosis')}">智能诊断 ›</a>`,'fault-panel')
         + maintenanceCharts() + energyCharts()
     };
   }
@@ -87,19 +87,19 @@
       group.names.push(task.type);
       windows.set(task.window,group);
     }
-    const rows = [...windows].map(([window,group])=>`<a class="work-window" href="#/tasks" title="${group.names.join('、')}">
+    const rows = [...windows].map(([window,group])=>`<a class="work-window" href="${U.moduleHref('tasks', { window })}" title="${group.names.join('、')}">
       <strong>${window}</strong><b>${group.count} 项</b><small>${group.names.join(' · ')}</small><span>${group.hours} 小时</span></a>`).join('');
     return panel('养护与检修','task',`<div class="work-windows">${rows}</div>
-      <a class="drive-panel-foot" href="#/tasks"><span>计划总工时</span><b>${D.tasks.reduce((sum,t)=>sum+t.duration,0)} 小时 ›</b></a>`,
-      `<a href="#/tasks">${D.tasks.length} 项计划 ›</a>`,'maintenance-panel');
+      <a class="drive-panel-foot" href="${U.moduleHref('tasks')}"><span>计划总工时</span><b>${D.tasks.reduce((sum,t)=>sum+t.duration,0)} 小时 ›</b></a>`,
+      `<a href="${U.moduleHref('tasks')}">${D.tasks.length} 项计划 ›</a>`,'maintenance-panel');
   }
 
   function energyCharts() {
     const metric = D.kpis.find(item=>item.key==='energy');
     const latestMonth = D.costMonths[D.costMonths.length-1];
     const tracked = D.costRecords.filter(record=>record.cat==='energy' && record.month===latestMonth);
-    const categories = [['照明','L-CIR','light'],['通风','JF','fan'],['机房','UPS','cost']].map(([name,prefix,link])=>({
-      name, link, value:tracked.filter(record=>record.asset.startsWith(prefix)).reduce((sum,record)=>sum+record.amount,0)
+    const categories = D.energyGroups.map(({ name, prefix }) => ({
+      name, prefix, value:tracked.filter(record=>record.asset.startsWith(prefix)).reduce((sum,record)=>sum+record.amount,0)
     }));
     const expense = categories.reduce((sum,category)=>sum+category.value,0);
     const shares = categories.map(category=>expense ? category.value/expense*100 : 0);
@@ -108,12 +108,12 @@
     const points = metric.trend.map((value,i)=>`${i*143/(metric.trend.length-1)},${49-(value-minimum)/spread*39}`).join(' ');
     const change = (100*(metric.current/metric.baseline-1)).toFixed(1);
     const ranked = categories.map((item,i)=>({...item,share:shares[i]})).sort((a,b)=>b.value-a.value);
-    return panel('能效分析','opt',`<a href="#/kpi" class="energy-summary">
+    return panel('能效分析','opt',`<a href="${U.moduleHref('kpi', { metric: 'energy' })}" class="energy-summary">
       <div><small>单位工况能耗</small><strong>${metric.current.toFixed(2)}</strong><span>${metric.unit}</span></div>
       <div class="energy-change"><svg viewBox="0 0 143 57" preserveAspectRatio="none" aria-label="能耗变化趋势"><polyline points="${points}"/></svg><small>较基线 ${change}%</small></div></a>
       <div class="cost-ranking"><header><strong>本月能源费用测算</strong><span class="cost-stack" aria-hidden="true">${ranked.map(({share},i)=>`<i style="flex:${share};background:${['#6faeff','#78cece','#bc9aff'][i]}"></i>`).join('')}</span><span>万元</span></header>
-      ${ranked.map(({name,value,link,share})=>`<a href="#/${link}" class="cost-rank"><span>${name}</span><i><em style="width:${share}%"></em></i><b>${value.toFixed(1)}</b><small>${share.toFixed(0)}%</small></a>`).join('')}</div>`,
-      '<a href="#/fan">运行优化 ›</a>','efficiency-panel');
+      ${ranked.map(({name,value,prefix,share})=>`<a href="${U.moduleHref('cost', { month: latestMonth, energy: prefix })}" class="cost-rank"><span>${name}</span><i><em style="width:${share}%"></em></i><b>${value.toFixed(1)}</b><small>${share.toFixed(0)}%</small></a>`).join('')}</div>`,
+      `<a href="${U.moduleHref('fan')}">运行优化 ›</a>`,'efficiency-panel');
   }
 
   /* ================= 综合驾驶舱 ================= */
@@ -124,13 +124,13 @@
       const stats = D.stats();
       const pending = D.events.filter(event=>!event.status.includes('已恢复')).length;
       const metrics = [
-        ['养护总里程', D.ROAD.end-D.ROAD.start,'km','road','gis'],
+        ['养护总里程', D.ROAD.end-D.ROAD.start,'km','road','gis', { mode: 'macro' }],
         ['纳管设备', cockpitNumber(stats.total),'台','dev','devices'],
-        ['设备在线率', stats.onlineRate.toFixed(1),'%','diag','devices'],
-        ['待处置事件', pending,'起','bell','diagnosis']
+        ['设备在线率', stats.onlineRate.toFixed(1),'%','diag','devices', { status: 'online' }],
+        ['待处置事件', pending,'起','bell','diagnosis', { status: 'open' }]
       ];
       const hours = new Array(24).fill(0);
-      D.alarms.forEach(alarm => {
+      D.recentAlarms.forEach(alarm => {
         const elapsed = Math.floor((D.NOW-alarm.start)/3600000);
         if (elapsed>=0 && elapsed<hours.length) hours[hours.length-1-elapsed]++;
       });
@@ -143,15 +143,16 @@
       el.innerHTML = `<div class="drive">
         <div id="dash-map" aria-label="A高速交互地图"></div>
         <div class="drive-mobile-tabs"><button data-side="left" aria-pressed="true">路线与设备</button><button data-side="right" aria-pressed="false">处置与能效</button></div>
-        <section class="drive-kpis" aria-label="${D.ROAD.name}运行指标">${metrics.map(([label,value,unit,icon,link])=>`
-          <a href="#/${link}">${U.icon(icon,17)}<div><b>${value}</b><small>${unit}</small><span>${label}</span></div></a>`).join('')}</section>
+        <section class="drive-kpis" aria-label="${D.ROAD.name}运行指标">${metrics.map(([label,value,unit,icon,link,params])=>`
+          <a href="${U.moduleHref(link, params)}">${U.icon(icon,17)}<div><b>${value}</b><small>${unit}</small><span>${label}</span></div></a>`).join('')}</section>
         <aside class="drive-rail drive-left" aria-label="路线与设备看板">${panels.left}</aside>
         <aside class="drive-rail drive-right" aria-label="处置与能效看板">${panels.right}</aside>
         <section class="drive-alert-timeline" aria-label="近24小时告警趋势">
-          <a href="#/diagnosis">${U.icon('bell',14)}近 24 小时告警 <b>${alarms}</b> 起</a><div>${alarmBars}</div>
+          <button type="button" data-recent-alarms>${U.icon('bell',14)}近 24 小时告警 <b>${alarms}</b> 起</button><div>${alarmBars}</div>
         </section>
       </div>`;
       const drive = el.querySelector('.drive');
+      drive.querySelector('[data-recent-alarms]').onclick = U.openRecentAlarms;
       drive.querySelectorAll('[data-video-preview]').forEach(button=>button.onclick=()=>{
         U.modal('隧道照明预警视频',
           '<video controls autoplay playsinline preload="metadata" style="display:block;width:100%;max-height:68vh;background:#071324" src="assets/tunnel-lighting-demo.mp4"></video>');
@@ -171,9 +172,8 @@
       Twin.geoMap(el.querySelector('#dash-map'), {
         fill: true,
         onSelect(sel) {
-          if (sel.kind === 'event') { const e = D.events.find(x => x.id === sel.code); if (e) U.go(e.page, { id: sel.code }); }
-          else if (sel.kind === 'tunnel') U.go('gis', { mode: 'tunnel', scene: sel.code });
-          else if (sel.kind === 'room') U.go('gis', { mode: 'room', scene: sel.code });
+          if (sel.kind === 'event') location.hash = U.moduleHref('diagnosis', { id: sel.code, view: 'summary' });
+          else if (['tunnel','room'].includes(sel.kind)) location.hash = U.moduleHref('gis', { mode: sel.kind, scene: sel.code });
           else if (sel.kind === 'toll') U.go('devices', { cat: 'toll' });
           else U.openDevice(sel.code);
         }

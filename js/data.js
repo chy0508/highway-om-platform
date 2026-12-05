@@ -719,6 +719,7 @@
     NOW, ROAD, TUNNELS, TOLLS, ROOMS, SECTIONS, CATS, STATUS, LEVELS,
     devices, byCode, HERO, alarms, relations, events, sources, fieldMappings, qualityIssues,
     cells, tasks, teams, costMonths, costCats, costMonthly, costRecords, deviceCostRank, kpis, configs,
+    energyGroups: [{name:'照明', prefix:'L-CIR'}, {name:'通风', prefix:'JF'}, {name:'机房', prefix:'UPS'}],
     stats, catStats, series, hoursAxis, rng, kmText, sectionOf, tunnelOf, fmtTime, ago,
     recentAlarms, isOpenMajor, syncTaskReviews, saveTaskReview, saveCameraReview, describeCameraChecks, clearTaskReviews
   };

@@ -456,7 +456,8 @@
     title: '现场作业统筹', group: '现场作业统筹', crumb: true,
     render(el, params) {
       const focusTask = D.tasks.find(t => t.id === params.id);
-      let selected = focusTask ? [focusTask.id] : D.tasks.map(t => t.id);
+      const windowTasks = D.tasks.filter(task => task.window === params.window);
+      let selected = focusTask ? [focusTask.id] : (windowTasks.length ? windowTasks : D.tasks).map(task => task.id);
       let mode = 'A', resourceOn = true;
       const selectedMileage = () => +D.tasks.filter(t => selected.includes(t.id)).reduce((sum, t) => sum + 2 * t.km, 0).toFixed(1);
       el.innerHTML = U.pageHead('机电运维现场作业统筹',

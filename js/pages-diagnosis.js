@@ -395,7 +395,10 @@
       el.querySelector('#dg-q').addEventListener('input', ev => { clearTimeout(qt); qt = setTimeout(() => { state.q = ev.target.value.trim(); drawTable(); }, 200); });
       [['#dg-cat', 'cat'], ['#dg-type', 'type'], ['#dg-level', 'level'], ['#dg-status', 'status'], ['#dg-range', 'range']].forEach(([s, k]) => el.querySelector(s).addEventListener('change', ev => { state[k] = ev.target.value; drawTable(); }));
       el.querySelector('#dg-clear').addEventListener('click', () => { Object.assign(state, { cat: 'all', type: 'all', level: 'all', status: 'all', range: 'all', q: '' }); el.querySelector('#dg-q').value = ''; sync(); drawTable(); });
-      if (params.id) U.openEvent(params.id);
+      if (selected) {
+        if (params.view === 'summary') U.showEventDetails(selected);
+        else U.openEvent(selected.id);
+      }
     }
   };
 

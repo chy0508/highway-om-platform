@@ -93,8 +93,7 @@
           onClick: (i, lb) => openMonth(ms[i].month)
         });
       }
-      function openRecords(key, name) {
-        const rs = D.costRecords.filter(r => r.cat === key && months().includes(r.month));
+      function openRecords(key, name, rs = D.costRecords.filter(r => r.cat === key && months().includes(r.month))) {
         U.openDrawer('成本明细 · ' + name, `
           <div class="flex ai-center mb">${U.demoBadge('方案测算')} <b>${name}</b> <span class="tag info">${rs.length} 条</span> <span class="spacer" style="flex:1"></span><b>合计 ${sum(rs.map(r => r.amount)).toFixed(1)} 万元</b></div>
           ${rs.length ? rs.map(r => `<div class="evi" style="cursor:pointer" onclick="UI.openDevice('${r.asset}')"><div class="evi-t"><span class="mono">${r.id}</span><span class="spacer" style="flex:1"></span><b>${r.amount} 万元</b></div><div class="evi-d">${r.desc}</div><div class="src">${r.asset} · ${r.location} · ${r.month} · ${r.supplier}</div></div>`).join('') : '<div class="empty">该类别在当前时间范围内无明细记录</div>'}`, true);
@@ -199,6 +198,11 @@
       }
       function drawAll() { drawKpis(); drawStructure(); drawDim(); drawRank(); }
       drawAll();
+      const energyGroup = D.energyGroups.find(item => item.prefix === params.energy);
+      if (energyGroup && D.costMonths.includes(params.month)) {
+        const rows = D.costRecords.filter(r => r.cat === 'energy' && r.month === params.month && r.asset.startsWith(energyGroup.prefix));
+        openRecords('energy', params.month + ' · ' + energyGroup.name + '用能', rows);
+      }
       segBind(el, '#cost-range', v => { range = +v; drawAll(); });
       el.querySelector('#cost-cat').addEventListener('change', ev => { cat = ev.target.value; drawDim(); });
       segBind(el, '#cost-dim', v => { dim = v; drawDim(); });
@@ -539,7 +543,9 @@ ${Object.keys(PLANS).map(k => '  ' + k + ' ' + PLANS[k].name + '：' + planTotal
       if (params?.case === 'yunling') return P.light.renderEconomicCase(el, true, params);
       const GROUPS = { all: '全部指标', data: '数据质量', diag: '诊断效率', field: '作业效率', cost: '能耗成本' };
       const GKEYS = { data: ['coverage', 'integrity'], diag: ['locate', 'accuracy'], field: ['mileage', 'perTrip'], cost: ['energy', 'cost'] };
-      let group = 'all', period = 'month', sel = 'coverage';
+      let sel = D.kpis.find(item => item.key === params.metric)?.key || 'coverage';
+      let group = params.metric ? Object.keys(GKEYS).find(key => GKEYS[key].includes(sel)) || 'all' : 'all';
+      let period = 'month';
       const kpis = () => group === 'all' ? D.kpis : D.kpis.filter(k => GKEYS[group].includes(k.key));
       const periodLabels = { month: D.costMonths, quarter: ['2025Q1', '2025Q2', '2025Q3', '2025Q4', '2026Q1', '2026Q2'], year: ['2021', '2022', '2023', '2024', '2025', '2026'] };
       function change(k) {

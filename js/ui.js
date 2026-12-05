@@ -9,6 +9,8 @@
   const IC = {
     dash: '<path d="M3 3h8v10H3zM13 3h8v6h-8zM13 11h8v10h-8zM3 15h8v6H3z"/>',
     map: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zm0 2.2l6 2v11.6l-6-2V6.2z"/>',
+    tunnel: '<path d="M3 20v-7a9 9 0 0118 0v7h-4v-7a5 5 0 00-10 0v7zm9-4v4" fill="none" stroke="currentColor" stroke-width="2"/>',
+    toll: '<path d="M2 7h20l-2-3H4zM5 8v12m14-12v12M9 11h6v7H9zM2 20h20" fill="none" stroke="currentColor" stroke-width="2"/>',
     dev: '<path d="M4 4h16v12H4zM8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="2"/>',
     db: '<ellipse cx="12" cy="5" rx="8" ry="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" stroke-width="2"/>',
     diag: '<path d="M12 2l9 5v10l-9 5-9-5V7l9-5zm0 4v6l4 2" fill="none" stroke="currentColor" stroke-width="2"/>',
@@ -96,7 +98,7 @@
         <img src="assets/platform-logo.svg" width="24" height="24" alt="" class="drive-brand-mark"><h1>机电智能运维平台 <span>· 综合驾驶舱</span></h1>
       </div>
       <nav class="drive-top-nav" aria-label="驾驶舱业务导航">${primaryNav.map(item => {
-        const target = routeHash(item.key, item.params);
+        const target = moduleHref(item.key);
         return `<a href="${target}" data-module="${item.key}">${icon(item.icon, 14)}${item.name}</a>`;
       }).join('')}</nav>
       <div class="drive-actions"><button class="drive-toggle" type="button"></button></div>
@@ -165,6 +167,10 @@
   }
   function go(page, params) {
     location.hash = routeHash(page, params);
+  }
+  function moduleHref(page, params) {
+    const module = NAV.find(item => item.key === page);
+    return routeHash(page, { ...module?.params, ...params });
   }
   function render() {
     current = parseHash();
@@ -565,6 +571,10 @@
       go(e.page, { id });
       return;
     }
+    showEventDetails(e);
+  }
+  function showEventDetails(e) {
+    const id = e.id;
     if (D.isOpenMajor(e)) { markRead('event', e.id); refreshNoticeCounts(); }
     const codes = [...e.affected, ...e.related];
     const alarms = D.alarms.filter(a => codes.includes(a.asset)).sort((a, b) => b.start - a.start);
@@ -576,6 +586,7 @@
       <div class="sec-t">受影响设备</div><div class="chip-row">${e.affected.map(code =>
         `<button class="btn sm" onclick="UI.openDevice('${code}')">${code} · ${D.byCode[code]?.name || code}</button>`).join(' ')}</div>
       <div class="sec-t">诊断记录</div><p>${e.summary}</p><p>${e.candidate}</p>
+      ${e.page !== 'diagnosis' ? `<button class="btn sm" onclick="UI.openEvent('${id}')">进入专项分析 ›</button>` : ''}
       <div class="sec-t">关联设备最近告警</div>${alarmRows(alarms.slice(0,5)) || '暂无告警'}
       ${task ? `<button class="btn primary mt" onclick="UI.go('tasks',{id:'${task.id}'})">关联现场任务 ${task.id}</button>` : ''}`);
   }
@@ -828,7 +839,7 @@
 
   window.Pages = Pages;
   window.UI = {
-    icon, go, render, openDrawer, closeDrawer, modal, closeModal, toast, copy,
+    icon, go, moduleHref, render, openDrawer, closeDrawer, modal, closeModal, toast, copy, showEventDetails,
     statusTag, levelTag, catTag, demoBadge, pageHead, kpi, esc, table, openDevice, openAlarm, openRecentAlarms, openCurrentAlarms, openEvent, isNoticeRead,
     paramTemplate, boot, get role() { return role; }, NAV,
     compactCockpit, cockpitPanelState, bindBoardToggle, syncBoardToggle

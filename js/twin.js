@@ -1237,13 +1237,17 @@
     const endKm = Math.min(D.ROAD.end, opts.scope?.end);
     const scoped = startKm < endKm && Number.isFinite(startKm) && Number.isFinite(endKm);
     const inScope = km => !scoped || (km >= startKm && km <= endKm);
+    const cockpit = opts.fill && !scoped;
+    const nodeIcons = { tunnel: 'tunnel', toll: 'toll', room: 'db', warning: 'warn', critical: 'bell' };
+    const cockpitLegend = Object.entries({ tunnel: '隧道', toll: '收费站', room: '机房', warning: '异常', critical: '严重' })
+      .map(([key, label]) => `<span class="li marker-${key}">${window.UI.icon(nodeIcons[key], 13)}${label}</span>`).join('');
     const wrap = document.createElement('div');
     wrap.className = scoped ? 'geo-map gm-scoped' : 'geo-map';
     wrap.style.height = opts.fill ? '100%' : H + 'px';
     wrap.innerHTML =
       '<div class="gm-tiles"></div><svg class="gm-svg"></svg><div class="gm-nodes"></div>' +
       '<div class="gm-ctl"><button data-z="1" title="放大">+</button><button data-z="-1" title="缩小">−</button>' + '<button data-z="0" title="复位视图">⌂</button>' + '</div>' +
-      (scoped
+      (cockpit ? '<div class="gm-legend"><span class="li"><i class="ln"></i>管辖路段</span>' + cockpitLegend + '</div>' : scoped
         ? '<div class="gm-legend"><span class="li"><i class="ln"></i>当前区间</span><span class="li"><i style="background:#35e0ff"></i>隧道</span><span class="li"><i style="background:#f2b84b"></i>设备</span><span class="li"><i style="background:#ef4444"></i>事件</span></div>'
         : '<div class="gm-legend"><span class="li"><i class="ln"></i>管辖路段</span><span class="li"><i style="background:#35e0ff"></i>隧道</span><span class="li"><i style="background:#a78bfa"></i>收费站</span><span class="li"><i style="background:#8fa6c4"></i>机房</span><span class="li"><i style="background:#ef4444"></i>严重事件</span></div>') +
       '<div class="gm-attr">在线地图 © 高德 · 路线/节点为模型映射</div>' +
@@ -1392,7 +1396,9 @@
         '<path d="' + d + '" fill="none" stroke="#0b3a55" stroke-width="6.5" stroke-linecap="round"/>' +
         '<path class="gm-flow" d="' + d + '" fill="none" stroke="#35e0ff" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="10 7"/>';
       const nodes = Array.isArray(opts.nodes) ? opts.nodes : [
-        ...D.events.filter(D.isOpenMajor).map(e => ({kind:'event', code:e.id, km:e.km, label:e.name})),
+        ...D.events.filter(e => cockpit ? !e.status.includes('已恢复') : D.isOpenMajor(e)).map(e => ({
+          kind:'event', code:e.id, km:e.km, label:e.name, cls:D.isOpenMajor(e) ? 'critical' : 'warning'
+        })),
         ...D.TOLLS.map(t => ({kind:'toll', code:t.id, km:t.km, label:t.name})),
         ...D.TUNNELS.map(t => ({kind:'tunnel', code:t.id, km:(t.start+t.end)/2, label:t.name, cls:t.hero ? 'hero' : ''})),
         ...D.ROOMS.map(r => ({kind:'room', code:r.id, km:r.km, label:r.name.replace('机房', '')}))
@@ -1406,19 +1412,22 @@
         const x = p[0] - v.tl[0], y = p[1] - v.tl[1];
         if (x < -80 || x > v.w + 80 || y < -40 || y > v.h + 40) return '';
         let oy = n.kind === 'tunnel' ? 16 : n.kind === 'toll' ? -14 : n.kind === 'event' ? -16 - (evIdx++ % 2) * 17 : 0;
-        const w = n.kind === 'room' ? 18 : n.label.length * 11 + 24, h = 18;
+        const compact = n.kind === 'room' || (cockpit && n.cls === 'warning');
+        const w = compact ? 24 : n.label.length * 12 + 26, h = cockpit ? 23 : 18;
         const dir = (n.kind === 'toll' || n.kind === 'event') ? -1 : 1;
         for (let t = 0; t < (scoped ? Math.max(4, nodes.length) : 4); t++) {
           const rect = { x: x - w / 2, y: y + oy - h / 2, w, h };
           if (!placed.some(q => hit(rect, q))) { placed.push(rect); break; }
           oy += dir * 20;
         }
-        if (scoped && Math.abs(oy) > 12) {
+        if ((scoped || cockpit) && Math.abs(oy) > 12) {
           const lineEnd = y + oy - Math.sign(oy) * h / 2;
           leaders.push('<line x1="' + x + '" y1="' + y + '" x2="' + x + '" y2="' + lineEnd + '" stroke="#8cabad" stroke-opacity=".65"/>');
         }
         const esc = window.UI.esc;
-        return '<button class="gm-n ' + esc(n.kind) + ' ' + esc(n.cls || '') + '" style="left:' + x.toFixed(1) + 'px;top:' + (y + oy).toFixed(1) + 'px" data-kind="' + esc(n.kind) + '" data-code="' + esc(n.code) + '" title="' + esc(n.label) + '"><i></i><span>' + esc(n.label) + '</span></button>';
+        const marker = n.kind === 'event' ? n.cls : n.kind;
+        const symbol = cockpit && nodeIcons[marker] ? window.UI.icon(nodeIcons[marker], 13) : '<i></i>';
+        return '<button aria-label="' + esc(n.label) + '" class="gm-n ' + esc(n.kind) + ' ' + esc(n.cls || '') + '" style="left:' + x.toFixed(1) + 'px;top:' + (y + oy).toFixed(1) + 'px" data-kind="' + esc(n.kind) + '" data-code="' + esc(n.code) + '" title="' + esc(n.label) + '">' + symbol + '<span>' + esc(n.label) + '</span></button>';
       }).join('') + kmLabels.map(km => {
         const ll = kmLL(km), p = px(ll[0], ll[1]);
         const x = p[0] - v.tl[0], y = p[1] - v.tl[1];
