@@ -4,16 +4,20 @@
   const N = window.GroupNetwork, U = window.UI;
   const ns='http://www.w3.org/2000/svg';
   const junctions=[[669,475],[912,432],[808,678],[957,610]];
+  // The regional terrain extends beyond the managed network's initial camera frame.
+  const extent={x:-640,y:-360,width:2880,height:1620};
+  const maxZoom=4;
+  const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
   const valleyRoad='M200 695 C258 681 275 645 335 627 S424 578 468 582 S535 555 585 541 S642 536 685 517 S733 485 778 477 S852 483 896 459 S955 425 1005 424 S1074 390 1120 373 S1202 347 1236 312 S1304 298 1385 235';
-  function mount(host, line, events, onEvent, onSection) {
+  function mount(host, line, events, onEvent, onSection, onZoom) {
     const visible=line ? [line] : N.lines;
     const valley=line===N.sample, drawn=valley?[line]:N.lines;
     const shape=l=>valley?valleyRoad:l.path;
-    let home, box, zoom=1, center, drag;
-    host.innerHTML=`<svg class="network-atlas" role="group" aria-label="集团高速路网交互地图" preserveAspectRatio="xMidYMid slice">
+    let home, box, zoom=1, minZoom, center;
+    host.innerHTML=`<svg class="network-atlas" role="group" tabindex="0" aria-label="集团高速路网交互地图，滚轮缩放，拖动平移，触屏可双指缩放" preserveAspectRatio="xMidYMid slice">
       <defs><filter id="atlas-glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3"/></filter></defs>
-      <image href="assets/${valley?'qingling-valley':'group-terrain'}.webp" width="1600" height="900" preserveAspectRatio="none"/>
-      <rect width="1600" height="900" fill="#041624" opacity=".42"/>
+      <image href="assets/${valley?'qingling-valley':'group-terrain'}.webp" x="${extent.x}" y="${extent.y}" width="${extent.width}" height="${extent.height}" preserveAspectRatio="none"/>
+      <rect x="${extent.x}" y="${extent.y}" width="${extent.width}" height="${extent.height}" fill="#041624" opacity=".42"/>
       <g class="atlas-roads">${drawn.map(l=>`<g class="atlas-line${line&&line!==l?' subdued':''}" data-road="${l.id}">
         <path class="road-aura" d="${shape(l)}"/><path class="road-bed" d="${shape(l)}"/>
         <path class="road-edge" d="${shape(l)}"/><path class="road-mid" d="${shape(l)}"/>
@@ -104,6 +108,9 @@
       const pin=markers.querySelector('.chosen');
       if(!pin)return;
       const p=pin.transform.baseVal.getItem(0).matrix;
+      const offscreen=p.e<box.x||p.e>box.x+box.w||p.f<box.y||p.f>box.y+box.h;
+      pin.style.visibility=offscreen?'hidden':'';
+      if(offscreen)return;
       const card=pin.querySelector('.pin-card'), width=Number(card.dataset.width);
       const left=(box.x-p.e)/factor+8, right=(box.x+box.w-p.e)/factor-8;
       const x=Math.max(left,Math.min(right-width,-width*.5-16));
@@ -115,14 +122,15 @@
     }
     function position(){
       const w=home.width/zoom, h=w*host.clientHeight/(host.clientWidth||1);
-      center.x=Math.max(w/2,Math.min(1600-w/2,center.x));
-      center.y=Math.max(h/2,Math.min(900-h/2,center.y));
+      center.x=clamp(center.x,extent.x+w/2,extent.x+extent.width-w/2);
+      center.y=clamp(center.y,extent.y+h/2,extent.y+extent.height-h/2);
       box={x:center.x-w/2,y:center.y-h/2,w,h};
       svg.setAttribute('viewBox',[box.x,box.y,w,h].join(' '));
       sizeMarkers();
     }
-    function reset(){
-      const ratio=host.clientWidth/Math.max(1,host.clientHeight);
+    function resize(){
+      if(!host.clientWidth||!host.clientHeight)return;
+      const ratio=host.clientWidth/host.clientHeight;
       const fit=Math.min(1600,900*ratio);
       home={x:800,y:450,width:fit};
       if(line&&!valley){
@@ -130,28 +138,88 @@
         home={x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2,
           width:Math.min(fit,Math.max(bounds.width*1.8,(bounds.height+160)*ratio,640))};
       }
-      center={x:home.x,y:home.y};zoom=1;position();
+      minZoom=home.width/Math.min(extent.width,extent.height*ratio);
+      zoom=clamp(zoom,minZoom,maxZoom);
+      center??={x:home.x,y:home.y};
+      updateView();
     }
-    function scale(multiplier, anchor){
-      const next=Math.min(4,Math.max(1,zoom*multiplier));
-      if(anchor){const f=zoom/next;center.x=anchor.x+(center.x-anchor.x)*f;center.y=anchor.y+(center.y-anchor.y)*f;}
-      zoom=next;position();
+    function updateView(){
+      position();
+      onZoom(zoom,zoom<=minZoom+1e-6,zoom>=maxZoom-1e-6);
+    }
+    function reset(){
+      center={x:home.x,y:home.y};zoom=1;updateView();
+    }
+    function scale(multiplier, from, to=from){
+      const rect=svg.getBoundingClientRect();
+      const anchor=from||{x:rect.left+rect.width/2,y:rect.top+rect.height/2};
+      const target=to||anchor;
+      const pixelSize=box.w/rect.width;
+      const x=box.x+(anchor.x-rect.left)*pixelSize;
+      const y=box.y+(anchor.y-rect.top)*pixelSize;
+      const next=clamp(zoom*multiplier,minZoom,maxZoom);
+      const nextPixelSize=pixelSize*zoom/next;
+      center={x:x-(target.x-rect.left-rect.width/2)*nextPixelSize,
+              y:y-(target.y-rect.top-rect.height/2)*nextPixelSize};
+      zoom=next;updateView();
     }
     svg.addEventListener('wheel',e=>{
       e.preventDefault();
-      const rect=svg.getBoundingClientRect();
-      scale(e.deltaY<0?1.2:1/1.2,{x:box.x+(e.clientX-rect.left)*box.w/rect.width,y:box.y+(e.clientY-rect.top)*box.h/rect.height});
+      const unit=e.deltaMode===1?16:e.deltaMode===2?host.clientHeight:1;
+      const delta=clamp(e.deltaY*unit,-300,300);
+      if(delta)scale(Math.exp(-delta*.002),{x:e.clientX,y:e.clientY});
     },{passive:false});
+    const pointers=new Map();
+    let gesturing=false;
+    const midpoint=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+    const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+    svg.addEventListener('dragstart',e=>e.preventDefault());
     svg.addEventListener('pointerdown',e=>{
-      if(e.button!==0||e.target.closest('a,[role=button]'))return;
-      drag={x:e.clientX,y:e.clientY,cx:center.x,cy:center.y};svg.setPointerCapture(e.pointerId);
+      if(e.button!==0)return;
+      if(!pointers.size)gesturing=false;
+      const point={x:e.clientX,y:e.clientY};
+      pointers.set(e.pointerId,point);
+      if(pointers.size>1)gesturing=true;
+      // Capture on the original target so a stationary tap still activates its link.
+      e.target.setPointerCapture(e.pointerId);
     });
     svg.addEventListener('pointermove',e=>{
-      if(!drag)return;
-      center={x:drag.cx-(e.clientX-drag.x)*box.w/host.clientWidth,y:drag.cy-(e.clientY-drag.y)*box.h/host.clientHeight};position();
+      const before=pointers.get(e.pointerId);
+      if(!before)return;
+      const after={x:e.clientX,y:e.clientY};
+      if(!gesturing&&distance(before,after)<5)return;
+      gesturing=true;
+      pointers.set(e.pointerId,after);
+      if(pointers.size===1){
+        scale(1,before,after);
+      }else if(pointers.size===2){
+        const other=Array.from(pointers.values()).find(p=>p!==after);
+        const oldGap=distance(before,other),newGap=distance(after,other);
+        if(oldGap>1&&newGap>1)scale(newGap/oldGap,midpoint(before,other),midpoint(after,other));
+      }
     });
-    svg.addEventListener('lostpointercapture',()=>{drag=null;});
-    const observer=new ResizeObserver(reset);observer.observe(host);reset();
+    for(const type of ['pointerup','pointercancel','lostpointercapture']){
+      svg.addEventListener(type,e=>pointers.delete(e.pointerId));
+    }
+    svg.addEventListener('click',e=>{
+      if(gesturing&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();}
+    },true);
+    svg.addEventListener('keydown',e=>{
+      if(e.target!==svg)return;
+      const step=box.w/host.clientWidth*64;
+      switch(e.key){
+        case '+':case '=':scale(1.25);break;
+        case '-':scale(.8);break;
+        case 'Home':reset();break;
+        case 'ArrowLeft':center.x-=step;position();break;
+        case 'ArrowRight':center.x+=step;position();break;
+        case 'ArrowUp':center.y-=step;position();break;
+        case 'ArrowDown':center.y+=step;position();break;
+        default:return;
+      }
+      e.preventDefault();
+    });
+    const observer=new ResizeObserver(resize);observer.observe(host);resize();
     return {setEvent,reset,scale,destroy:()=>observer.disconnect()};
   }
   window.GroupTerrainMap={mount};

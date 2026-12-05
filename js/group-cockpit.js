@@ -41,7 +41,12 @@
       <aside class="network-right net-glass" aria-label="故障处置"><header><div><small>${scopeName} · 待处置</small><h2>故障处置</h2></div><button type="button" data-action="all-events" class="net-event-count" aria-label="查看全部 ${events.length} 起待处置事件">${events.length}</button></header>
         <div class="network-inspector"></div>
       </aside>
-      <div class="network-tools" aria-label="地图工具"><button type="button" data-action="zoom-in" aria-label="放大地图">＋</button><button type="button" data-action="zoom-out" aria-label="缩小地图">−</button><button type="button" data-action="reset" aria-label="复位地图">⌖</button></div>
+      <div class="network-tools" role="group" aria-label="地图工具">
+        <span class="network-zoom" aria-label="当前地图缩放比例"></span>
+        <button type="button" data-action="zoom-in" aria-label="放大地图" title="放大地图">＋</button>
+        <button type="button" data-action="zoom-out" aria-label="缩小地图" title="缩小地图">−</button>
+        <button type="button" data-action="reset" aria-label="复位地图" title="返回初始视野">⌖</button>
+      </div>
       <footer class="network-bottom">
         <button type="button" class="net-glass net-plan" data-action="plans">${U.icon('task',20)}<span><small>${plansLabel} · ${plans.length} 项计划</small><b>${plans[0]?.title||'暂无计划'}</b></span><time>${plans[0]?.time.split('—')[0]||''}</time><i>›</i></button>
         <button type="button" class="net-glass net-energy" data-action="energy">${U.icon('opt',20)}<span><small>单位工况能耗</small><b>${trend.at(-1).toFixed(2)} <em>kWh/千车·km</em></b></span><svg viewBox="0 0 120 32" aria-hidden="true"><polyline points="${trendPoints}"/></svg><i>›</i></button>
@@ -119,7 +124,12 @@
       const body=U.openDrawer(scopeName+' · 待处置事件',events.map(e=>`<button class="evi net-drawer-item" data-id="${e.id}"><strong>${e.title}</strong><small>${lineFor(e).name} · ${D.kmText(e.km)} · ${e.status}</small></button>`).join('')||'<p>当前暂无待处置事件</p>');
       body.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{U.closeDrawer();chooseEvent(b.dataset.id);});
     }
-    const map=window.GroupTerrainMap.mount(root.querySelector('.network-map'),line,events,chooseEvent,showSection);
+    const zoomValue=root.querySelector('.network-zoom');
+    const zoomIn=root.querySelector('[data-action=zoom-in]'),zoomOut=root.querySelector('[data-action=zoom-out]');
+    const map=window.GroupTerrainMap.mount(root.querySelector('.network-map'),line,events,chooseEvent,showSection,(zoom,atMin,atMax)=>{
+      zoomValue.textContent=Math.round(zoom*100)+'%';
+      zoomIn.disabled=atMax;zoomOut.disabled=atMin;
+    });
     map.setEvent(selected);drawInventory();drawInspector();
     const actions={
       routes:()=>{tab='roads';drawInventory();setBoards(true);setSide('left');},
