@@ -117,9 +117,18 @@
   }
 
   /* ================= 综合驾驶舱 ================= */
+  let releaseGroupMap;
   P.dashboard = {
     title: '综合驾驶舱 · 运行总览', group: '综合驾驶舱',
-    render(el) {
+    destroy() {
+      releaseGroupMap?.();
+      releaseGroupMap = null;
+    },
+    render(el, params = {}) {
+      if (params.scope !== 'sample') {
+        releaseGroupMap = window.GroupCockpit.render(el, params);
+        return;
+      }
       const panels = dashboardPanels();
       const stats = D.stats();
       const pending = D.events.filter(event=>!event.status.includes('已恢复')).length;
@@ -142,6 +151,7 @@
       }).join('');
       el.innerHTML = `<div class="drive">
         <div id="dash-map" aria-label="A高速交互地图"></div>
+        <a class="network-sample-back" href="${U.moduleHref('dashboard',{line:'qingling'})}">‹ 返回集团路网 · 青岭示范段</a>
         <div class="drive-mobile-tabs"><button data-side="left" aria-pressed="true">路线与设备</button><button data-side="right" aria-pressed="false">处置与能效</button></div>
         <section class="drive-kpis" aria-label="${D.ROAD.name}运行指标">${metrics.map(([label,value,unit,icon,link,params])=>`
           <a href="${U.moduleHref(link, params)}">${U.icon(icon,17)}<div><b>${value}</b><small>${unit}</small><span>${label}</span></div></a>`).join('')}</section>

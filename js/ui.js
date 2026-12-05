@@ -173,6 +173,7 @@
     return routeHash(page, { ...module?.params, ...params });
   }
   function render() {
+    Pages[current.page]?.destroy?.();
     current = parseHash();
     D.syncTaskReviews();
     document.body.classList.toggle('drive-mode', current.page === 'dashboard');
