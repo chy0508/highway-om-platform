@@ -26,6 +26,16 @@
       <footer class="rg-foot"><a href="${demoHref}">集团运维演示图 ›</a><span>路线 © <a href="${sourceUrl}" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">地形</a></span></footer>
     </main>`;
     const root=el.firstElementChild;
+    function updateLayout(){
+      // Browser toolbars can make a maximized 16:9 window wider than 2:1.
+      const {width,height}=window.screen;
+      const wideDisplay=height>0 && width>=2*height;
+      const wideWindow=window.innerWidth>=1400 && window.innerWidth>=2*window.innerHeight;
+      root.dataset.layout=wideDisplay && wideWindow?'wide':'overlay';
+    }
+    updateLayout();
+    window.addEventListener('resize',updateLayout);
+    window.addEventListener('focus',updateLayout);
     const $=sel=>root.querySelector(sel);
     const scopeSelect=$('.rg-scope select');
     const statsPane=$('.rg-kpis'),left=$('.rg-left'),right=$('.rg-right'),peers=$('.rg-peers');
@@ -140,7 +150,11 @@
     };
     scopeSelect.onchange=()=>scopeSelect.value?map.select(scopeSelect.value):map.reset();
     $('.rg-period').onchange=e=>{days=Number(e.target.value);draw();};
-    return ()=>{resize.disconnect();cancelAnimationFrame(drawFrame);map.destroy();};
+    return ()=>{
+      window.removeEventListener('resize',updateLayout);
+      window.removeEventListener('focus',updateLayout);
+      resize.disconnect();cancelAnimationFrame(drawFrame);map.destroy();
+    };
   }
   window.RegionalCockpit={render};
 })();

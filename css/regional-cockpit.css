@@ -11,8 +11,8 @@
 .rg-map .leaflet-relief-pane img:nth-child(2) {mask-image:linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 7%,#000 93%,transparent);mask-composite:intersect;}
 .rg-layout {
   pointer-events:none;z-index:1;display:grid;padding:var(--rg-gap) var(--rg-edge) clamp(18px,2.3cqh,38px);gap:var(--rg-gap);
-  grid-template-columns:minmax(0,23fr) minmax(0,54fr) minmax(0,23fr);
-  grid-template-rows:clamp(49px,8cqh,145px) clamp(31px,4.7cqh,84px) minmax(0,1fr) clamp(104px,20cqh,365px);
+  grid-template-columns:minmax(0,21fr) minmax(0,58fr) minmax(0,21fr);
+  grid-template-rows:clamp(49px,8.5cqh,145px) clamp(31px,4.7cqh,84px) minmax(0,1fr) clamp(97px,15cqh,300px);
 }
 .rg-glass {
   background:linear-gradient(115deg,rgba(9,37,53,.87),rgba(5,24,41,.85));
@@ -125,8 +125,8 @@
 .rg-map .leaflet-city-pane,.rg-map .leaflet-marker-pane {pointer-events:none;}
 .rg-map .leaflet-marker-pane .leaflet-interactive {pointer-events:auto;}
 .rg-cockpit[data-boards=off] .rg-layout>:not(.rg-map-window){display:none;}
-.rg-cockpit[data-boards=off] .rg-map-window {position:absolute;inset:var(--rg-edge) var(--rg-edge) 24px;}
-.drive-mode:has(.rg-cockpit) #robot-btn {bottom:calc(21vh + 144px);right:calc(23vw + 12px);width:31px;height:31px;}
+.rg-cockpit[data-boards=off] .rg-map-window {position:absolute;grid-area:auto;inset:var(--rg-edge) var(--rg-edge) 24px;}
+.drive-mode:has(.rg-cockpit) #robot-btn {top:auto;bottom:calc(16vh + 144px);right:calc(21vw + 12px);width:31px;height:31px;}
 .drive-mode:has(.rg-cockpit[data-boards=off]) #robot-btn {bottom:142px;right:18px;}
 .rg-drawer dl {display:grid;grid-template-columns:auto 1fr;gap:9px 16px;margin:12px 0 20px;}
 .rg-drawer dd {margin:0;text-align:right;overflow-wrap:anywhere;}
@@ -206,22 +206,26 @@
 .rg-period {background:#12253d;}
 .rg-stages>div {background:#142c45;}
 .rg-stages>div:nth-child(1) b {color:#ffc47c;}.rg-stages>div:nth-child(2) b {color:#64dafa;}.rg-stages>div:nth-child(3) b {color:#90aff5;}
-@media (min-width:1400px) and (min-aspect-ratio:2/1) {
-  .rg-cockpit {--dock:45%;--rg-edge:clamp(12px,.72vw,30px);background:#081527;}
-  .rg-cockpit[data-boards=on] .rg-map {right:var(--dock);}
-  .rg-layout {grid-template-columns:minmax(0,55fr) repeat(2,minmax(0,22.5fr));grid-template-rows:clamp(59px,9.1cqh,125px) clamp(34px,5.2cqh,80px) minmax(0,1fr) clamp(145px,24cqh,300px);}
-  .rg-topics {grid-area:2/2/3/4;overflow-x:auto;padding:0 4px;}
-  .rg-topics button {font-size:clamp(11px,.62cqw,25px);gap:.2em;}
-  .rg-map-window {grid-area:2/1/5/2;}
-  .rg-left {grid-area:3/2/4/3;}.rg-right {grid-area:3/3/4/4;}
-  .rg-compare {grid-area:4/2/5/4;}
-  .rg-peers {grid-template:repeat(2,minmax(0,1fr))/repeat(2,minmax(0,1fr));row-gap:.5cqh;}
-  .rg-peer {padding:0 .6cqw!important;}.rg-peer:nth-child(3){border:0;}
-  .rg-peer h4,.rg-range,.rg-compare header button {font-size:clamp(11px,.62cqw,22px);}
-  .rg-peer .rg-bar-row {font-size:clamp(10px,.58cqw,20px);}
-  .rg-rail .rg-card h3,.rg-compare h3 {font-size:clamp(14px,.78cqw,27px);}
-  .rg-cockpit[data-boards=on] .rg-map-actions {right:1cqw;}
-  .drive-mode:has(.rg-cockpit[data-boards=on]) #robot-btn {right:calc(45% + 26px);bottom:145px;}
-}
+.rg-cockpit[data-layout=wide] {--dock:45%;--rg-edge:clamp(12px,.72vw,30px);background:#081527;}
+.rg-cockpit[data-layout=wide][data-boards=on] .rg-map {right:var(--dock);}
+.rg-cockpit[data-layout=wide] .rg-layout {grid-template-columns:minmax(0,55fr) repeat(2,minmax(0,22.5fr));grid-template-rows:clamp(59px,9.1cqh,125px) clamp(34px,5.2cqh,80px) minmax(0,1fr) clamp(145px,24cqh,300px);}
+.rg-cockpit[data-layout=wide] .rg-topics {grid-area:2/2/3/4;overflow-x:auto;padding:0 4px;}
+.rg-cockpit[data-layout=wide] .rg-topics button {font-size:clamp(11px,.62cqw,25px);gap:.2em;}
+.rg-cockpit[data-layout=wide][data-boards=on] .rg-map-window {grid-area:2/1/5/2;}
+.rg-cockpit[data-layout=wide] .rg-left {grid-area:3/2/4/3;}
+.rg-cockpit[data-layout=wide] .rg-right {grid-area:3/3/4/4;}
+.rg-cockpit[data-layout=wide] .rg-compare {grid-area:4/2/5/4;}
+.rg-cockpit[data-layout=wide] .rg-peers {grid-template:repeat(2,minmax(0,1fr))/repeat(2,minmax(0,1fr));row-gap:.5cqh;}
+.rg-cockpit[data-layout=wide] .rg-peer {padding:0 .6cqw!important;}
+.rg-cockpit[data-layout=wide] .rg-peer:nth-child(3){border:0;}
+.rg-cockpit[data-layout=wide] :is(.rg-peer h4,.rg-range,.rg-compare header button) {font-size:clamp(11px,.62cqw,22px);}
+.rg-cockpit[data-layout=wide] .rg-peer .rg-bar-row {font-size:clamp(10px,.58cqw,20px);}
+.rg-cockpit[data-layout=wide] .rg-card {padding-block:clamp(3px,.36cqh,9px);}
+.rg-cockpit[data-layout=wide] :is(.rg-card h3,.rg-compare h3) {font-size:clamp(13px,min(.78cqw,2.05cqh),27px);}
+.rg-cockpit[data-layout=wide] :is(.rg-mix-key,.rg-chart-key,.rg-stages span,.rg-progress>small) {font-size:clamp(9px,min(.68cqw,1.4cqh),18px);}
+.rg-cockpit[data-layout=wide] .rg-card .rg-bar-row {font-size:clamp(10px,min(.75cqw,1.45cqh),20px);}
+.rg-cockpit[data-layout=wide] :is(.rg-stages b,.rg-progress strong) {font-size:clamp(16px,min(1.1cqw,2.65cqh),38px);}
+.rg-cockpit[data-layout=wide][data-boards=on] .rg-map-actions {right:1cqw;}
+.drive-mode:has(.rg-cockpit[data-layout=wide][data-boards=on]) #robot-btn {right:calc(45% + 26px);bottom:145px;}
 @media (max-height:720px),(max-width:820px){.rg-kpis button em{display:none;}}
 @media (max-width:820px){.rg-kpis button{padding:4px;}.rg-kpis button i{display:none;}.rg-kpis button span{grid-column:1/-1;}.rg-summary{padding:4px 7px;}.rg-device{transform-origin:center;}}
