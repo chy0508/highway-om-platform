@@ -282,7 +282,13 @@
 
   P.gis = {
     title: '数字孪生一张图', group: '数字孪生一张图',
+    destroy(){window.CorridorTwin.close();},
     render(el, params) {
+      if (params.corridor && RegionalMetrics.corridors.some(r=>r.ref===params.corridor)){
+        document.body.classList.add('gis-screen-mode');
+        CorridorTwin.render(el,params);
+        return;
+      }
       const feature = params.view === 'node' && Twin.FEATURE_NODES.find(node => node.id === params.node);
       if (feature) {
         P.gis.renderFeature(el, feature);

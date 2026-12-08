@@ -14,10 +14,10 @@
           <select class="rg-period" aria-label="统计周期">${periods.map(n=>`<option value="${n}" ${n===30?'selected':''}>近 ${n} 天</option>`).join('')}</select></header>
         <nav class="rg-topics rg-glass" aria-label="七类监管">${C.topics.map(([key,label,icon])=>`<button type="button" data-topic="${key}" aria-pressed="${key===topic}">${U.icon(icon,17)}${label}</button>`).join('')}</nav>
         <aside class="rg-rail rg-left" aria-label="监管指标"></aside>
-        <section class="rg-map-window" aria-label="路网视野"><div class="rg-map-head"><div class="rg-scope rg-glass">${U.icon('road',15)}<select aria-label="查看高速线路"><option value="">浙江路网 · 全网</option></select></div>
+        <section class="rg-map-window" aria-label="路网视野"><div class="rg-map-head"><div class="rg-scope rg-glass">${U.icon('road',15)}<select aria-label="按线路筛选指标"><option value="">浙江路网 · 全网</option></select><a class="rg-enter" hidden>进入孪生 ›</a></div>
           <button type="button" class="rg-layer rg-glass" data-action="layer" aria-label="切换街道底图" aria-pressed="false" title="切换底图">${U.icon('map',14)} <span>地形</span></button></div>
           <div class="rg-map-actions rg-glass"><button type="button" data-action="home" aria-label="复位地图" title="全网视野">⌖</button><button type="button" data-action="in" aria-label="放大地图">＋</button><button type="button" data-action="out" aria-label="缩小地图">−</button></div>
-          <div class="rg-legend rg-glass"><span><i></i>高速主线</span><button type="button" data-action="incidents"><i></i>演示告警</button></div>
+          <div class="rg-legend rg-glass"><span><i></i>高速主线</span>${Object.entries(CorridorAssets.states).map(([s,n])=>`<button type="button" data-state="${s}" aria-pressed="true" title="显示或隐藏${n}设备"><i></i>${n}</button>`).join('')}</div>
         </section>
         <aside class="rg-rail rg-right" aria-label="重点关注"></aside>
         <nav class="rg-mobile-nav rg-glass" aria-label="看板切换"><button data-panel="left" aria-pressed="true">监管指标</button><button data-panel="right" aria-pressed="false">重点关注</button><button data-panel="compare" aria-pressed="false">跨线路对标</button></nav>
@@ -44,7 +44,9 @@
       charts=list;
       const kpis=[['routes','管辖里程',C.fmt(data.km),'km'],['mix','纳管设备',C.fmt(data.count),'台'],
         ['online','设备在线率',C.fmt(data.rate,1),'%'],['incidents','未闭环重大告警',data.alerts.length,'起']];
-      statsPane.innerHTML=kpis.map(([key,name,val,unit])=>`<button type="button" data-action="${key}"><span>${name}</span><strong>${val}<small>${unit}</small></strong></button>`).join('');
+      const captions=[data.active.length+' 条管辖线路',M.categories.length+' 个设备专业','离线 '+C.fmt(data.offline)+' 台','涉及 '+new Set(data.alerts.map(e=>e.ref)).size+' 条线路'];
+      const icons=['road','db','net','bell'];
+      statsPane.innerHTML=kpis.map(([key,name,val,unit],i)=>`<button type="button" data-action="${key}"><i>${U.icon(icons[i],16)}</i><span>${name}</span><strong>${val}<small>${unit}</small></strong><em>${captions[i]}</em></button>`).join('');
       function card(key){
         const c=list[key], tag=c.kind==='bars'||c.kind==='columns'&&c.unit==='h'?c.unit:'';
         return `<article class="rg-card rg-glass" data-chart="${key}"><h3><button type="button" data-detail="${key}" title="查看${c.title}指标来源">${C.heading(c.title,tag)}<i>›</i></button></h3>${C.content(c)}</article>`;
@@ -98,8 +100,8 @@
       U.openDrawer('未闭环重大告警',`<div class="rg-drawer"><p>演示告警，点位按公开线形示意定位。</p>${items.map(e=>`<article><strong>${e.title}</strong><dl>${rowsHtml([['所属线路',e.ref],['演示编号',e.record],['处置进度',e.status]])}</dl></article>`).join('')||'<p>当前线路没有未闭环重大告警。</p>'}</div>`);
     }
     function routeList(){
-      const body=U.openDrawer('浙江高速路网',`<div class="rg-drawer"><p>选择公开高速查看线路。管理里程为原型演示值。</p>${roads.map(r=>`<button class="rg-choose btn" data-ref="${r.ref}">${r.ref}　${r.name}</button>`).join('')}<a class="btn" href="${demoHref}">进入集团运维演示图 ›</a></div>`);
-      body.querySelectorAll('[data-ref]').forEach(b=>b.onclick=()=>{U.closeDrawer();map.select(b.dataset.ref);});
+      const body=U.openDrawer('浙江高速路网',`<div class="rg-drawer"><p>选择线路进入数字孪生一张图。管理里程为原型演示值。</p>${roads.map(r=>`<button class="rg-choose btn" data-ref="${r.ref}">${r.ref}　${r.name}</button>`).join('')}<a class="btn" href="${demoHref}">进入集团运维演示图 ›</a></div>`);
+      body.querySelectorAll('[data-ref]').forEach(b=>b.onclick=()=>{U.closeDrawer();location.hash=CorridorAssets.href(b.dataset.ref);});
     }
     function source(){
       U.openDrawer('集团监管指标来源',`<div class="rg-drawer"><dl>${rowsHtml([['统计范围',scopeName()],['演示周期',periodName()],['上报时间',DB.fmtTime(DB.NOW)],['空间数据','OpenStreetMap 浙江高速主线'],['指标数据','集团原型台账与模拟运营记录']])}</dl><p>管理里程、工单、告警和监管指标采用演示数据。点击各图标题可核对数值和统计口径。</p><a class="btn" href="${demoHref}">查看集团运维演示图 ›</a></div>`);
@@ -111,11 +113,16 @@
     boards(U.cockpitPanelState().lists??true);U.bindBoardToggle(boards);
     draw();
     const map=window.PublicRoadMap.mount($('.rg-map'),{
-      markers:M.incidents,onIncident:event=>showIncidents([event]),
+      onOpen:id=>{location.hash=CorridorAssets.href(id);},
+      onAsset(asset){
+        const event=asset.event, state=CorridorAssets.states[asset.status];
+        U.openDrawer(asset.name,`<div class="rg-drawer"><dl>${rowsHtml([['设备编号',asset.id],['所属线路',asset.ref+' '+asset.road],['设备状态',state],['经纬度',asset.point.map(n=>n.toFixed(5)).join('，')],...(event?[['告警',event.title],['处置进度',event.status]]:[])])}</dl><p>样例设备，按公开路线示意定位。</p><a class="btn primary" href="${CorridorAssets.href(asset.ref,asset.id)}">查看三维工点 ›</a></div>`);
+      },
       frame:()=>$('.rg-map-window').getBoundingClientRect(),
+      frameElement:$('.rg-map-window'),
       onZoom(_,min,max){$('[data-action=in]').disabled=max;$('[data-action=out]').disabled=min;},
       onReady(items){roads=items;scopeSelect.innerHTML='<option value="">浙江路网 · 全网</option>'+items.map(x=>`<option value="${x.ref}">${x.ref} ${x.name}</option>`).join('');},
-      onSelect(id){scopeSelect.value=id;if(ref===id)return;ref=id;draw();},
+      onSelect(id){scopeSelect.value=id;const link=$('.rg-enter');link.hidden=!id;if(id)link.href=CorridorAssets.href(id);if(ref===id)return;ref=id;draw();},
       onError(){scopeSelect.disabled=true;$('.rg-map-head').insertAdjacentHTML('beforeend','<button type="button" data-action="reload" class="rg-glass">重载线路</button>');}
     });
     const actions={
@@ -125,7 +132,8 @@
     };
     root.onclick=e=>{
       const b=e.target.closest('button');if(!b)return;
-      if(b.dataset.topic){topic=b.dataset.topic;draw();}
+      if(b.dataset.state)b.setAttribute('aria-pressed',String(map.toggleState(b.dataset.state)));
+      else if(b.dataset.topic){topic=b.dataset.topic;draw();}
       else if(b.dataset.panel){root.dataset.mobile=b.dataset.panel;root.querySelectorAll('[data-panel]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));queuePlots();}
       else if(b.dataset.detail)detail(b.dataset.detail);
       else if(b.dataset.action)actions[b.dataset.action]?.();

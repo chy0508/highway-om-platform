@@ -1,7 +1,7 @@
 (function(){
   'use strict';
   const M=window.RegionalMetrics;
-  const palette=['#35dbe7','#68baf6','#969ff4','#6ec8b0','#70a6da','#b3d8ec'];
+  const palette=['#36d9f4','#4387ff','#8478ef','#43d5a2','#f3ba62','#71b8e2'];
   const topics=[
     ['device','设备运行','dev'],['asset','资产台账','db'],['work','运维业务','task'],
     ['energy','能耗与双碳','opt'],['safety','安全合规','shield'],['service','服务质量','net'],['cost','成本绩效','cost']
@@ -80,7 +80,7 @@
     if(kind==='mix'){
       const total=rows.reduce((v,row)=>v+row[1],0);
       let pos=0;
-      const stops=rows.map(([,n],i)=>{const from=pos;pos+=100*n/total;return `${palette[i]} ${from}% ${pos}%`;});
+      const stops=rows.map(([,n],i)=>{const from=pos;pos+=100*n/total;return `${palette[i]} ${from}% ${Math.max(from,pos-.7)}%, #14283f ${Math.max(from,pos-.7)}% ${pos}%`;});
       return `<div class="rg-mix"><div class="rg-donut" style="--ring:conic-gradient(${stops.join(',')})"><div><strong>${fmt(total)}</strong><small>台</small></div></div><div class="rg-mix-key">${rows.map(([name,n],i)=>`<div title="${name} · ${fmt(n)} 台"><i style="--ink:${palette[i]}"></i><span>${name}</span><b>${fmt(100*n/total,1)}%</b></div>`).join('')}</div></div>`;
     }
     if(kind==='bars'){
@@ -103,6 +103,8 @@
     const y=v=>top+height*(1-(v-lo)/(hi-lo));
     const x=i=>left+width*(i+.5)/xs;
     let drawing='';
+    const gradient='rg-fill-'+el.closest('[data-chart]').dataset.chart;
+    drawing+=`<defs><linearGradient id="${gradient}" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="${palette[0]}" stop-opacity=".47"/><stop offset="1" stop-color="#3774ea" stop-opacity=".03"/></linearGradient></defs>`;
     for(const v of [lo,(lo+hi)/2,hi]){
       const tick=c.target?fmt(v,v%1?1:0):max>=1000?(v/1000).toFixed(1)+'k':fmt(v,max<8?1:0);
       drawing+=`<path d="M${left} ${y(v)}h${width}" class="rg-gridline"/><text x="${left-5}" y="${y(v)+3}" text-anchor="end">${tick}</text>`;
@@ -110,10 +112,14 @@
     if(c.target)drawing+=`<path d="M${left} ${y(c.target)}h${width}" class="rg-goal"/>`;
     c.values.forEach((vals,j)=>{
       const ink=c.values.length>1?['#ffc06c','#6ec8fb'][j]:palette[0];
+      if(c.kind==='line'){
+        const points=vals.map((v,i)=>x(i)+','+y(v)).join(' ');
+        drawing+=`<polygon points="${x(0)},${top+height} ${points} ${x(xs-1)},${top+height}" fill="url(#${gradient})"/>`;
+      }
       if(c.kind==='line')drawing+=`<polyline points="${vals.map((v,i)=>`${x(i)},${y(v)}`).join(' ')}" fill="none" stroke="${ink}" stroke-width="2.4"/>`;
       vals.forEach((v,i)=>{
         const tip=`<title>${c.labels[i]} · ${c.names[j]} ${fmt(v,c.precision)} ${c.unit}</title>`;
-        if(c.kind==='line')drawing+=`<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="${ink}">${tip}</circle>`;
+        if(c.kind==='line')drawing+=`<circle cx="${x(i)}" cy="${y(v)}" r="3" stroke="${ink}" stroke-width="1.8" fill="#102237">${tip}</circle>`;
         else {
           const bw=Math.min(width/xs*.68/c.values.length,w*.09);
           drawing+=`<rect x="${x(i)+(j-c.values.length/2)*bw}" y="${y(v)}" width="${Math.max(1,bw-1)}" height="${Math.max(0,y(0)-y(v))}" rx="1.5" fill="${ink}">${tip}</rect>`;
