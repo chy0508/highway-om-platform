@@ -37,7 +37,7 @@
       if(!active)return;
       root.querySelector('.ct-list').innerHTML=devices.map(d=>`<button type="button" data-asset="${d.id}" aria-pressed="${d===active}">${UI.icon(d.glyph,16)}<span>${d.name}<small>${d.id}</small></span><i class="ct-${d.status}">${CorridorAssets.states[d.status]}</i></button>`).join('');
       const content=root.querySelector('.ct-info');
-      content.innerHTML=`<h3>工点定位</h3><b>${active.id}</b><p>${active.point.map(v=>v.toFixed(5)+'°').join('，')}</p>${active.event?`<p>${active.event.title} · ${active.event.status}</p>`:''}`;
+      content.innerHTML=`<h3>工点定位</h3><b>${active.id}</b><p>${active.point.map(v=>v.toFixed(5)+'°').join('，')}</p>${active.event?`<p>${UI.esc(active.event.title)} · ${UI.esc(active.event.status)}</p>`:''}`;
       buttons.forEach(b=>{b.setAttribute('aria-pressed',String(view===b.dataset.view));b.disabled=!loaded;});
     }
     function position(xyz){return C.Matrix4.multiplyByPoint(frame,C.Cartesian3.fromArray(xyz),new C.Cartesian3());}
@@ -106,7 +106,7 @@
     async function init(){
       try{
         const geo=await CorridorAssets.load();if(dead)return;
-        feature=geo.features.find(f=>f.properties.ref===route.ref);devices=CorridorAssets.samples(feature);
+        feature=geo.features.find(f=>f.properties.ref===route.ref);devices=CorridorAssets.samples(feature).map(RegionalAssetLedger.twinState);
         active=devices.find(d=>d.id===params.asset)||devices.find(d=>d.event)||devices[0];info();
         [C,meta]=await Promise.all([loadEngine(),fetch('assets/3d/songlan-engineering.json').then(r=>{if(!r.ok)throw Error('模型索引读取失败');return r.json();})]);
         if(dead)return;

@@ -25,13 +25,13 @@
     for(let i=0;i<remainder;i++) counts[order[i].i]++;
     return counts;
   }
-  for(const row of corridors){row.inventory=[];row.offline=0;}
+  for(const row of corridors){row.inventory=[];row.offlineInventory=[];row.offline=0;}
   categories.forEach((key,k)=>{
     const fleet=group.totals(group.lines,key);
     const weights=corridors.map((r,i)=>r.km*(.93+.035*((i+2*k)%5)));
     const counts=distribute(fleet.total,weights);
     const down=distribute(fleet.total-fleet.online,weights.map((w,i)=>w*[1.14,.99,.88,.94,1.06,.97][i]));
-    corridors.forEach((r,i)=>{r.inventory.push(counts[i]);r.offline+=down[i];});
+    corridors.forEach((r,i)=>{r.inventory.push(counts[i]);r.offlineInventory.push(down[i]);r.offline+=down[i];});
   });
   const end=window.DB.NOW;
   const rhythm=[.94,1.03,.97,1.10,.92,1.04,1.00];
@@ -39,15 +39,16 @@
     const d=new Date(end.getFullYear(),end.getMonth(),end.getDate()-offset);
     return [d.getMonth()+1,d.getDate()].map(v=>String(v).padStart(2,'0')).join('-');
   }
-  function report(days,ref) {
-    const scope=ref?corridors.filter(r=>r.ref===ref):corridors;
+  function report(days,ref,assetStats) {
+    const roads=corridors.map(r=>({...r,...assetStats?.get(r.ref)}));
+    const scope=ref?roads.filter(r=>r.ref===ref):roads;
     const sum=(list,fn)=>list.reduce((s,x)=>s+fn(x),0);
     const km=sum(scope,r=>r.km);
     const inventory=categories.map((_,i)=>sum(scope,r=>r.inventory[i]));
     const count=sum(inventory,n=>n), offline=sum(scope,r=>r.offline);
     const rate=100*(count-offline)/count;
     const periodOffsets=Array.from({length:days},(_,i)=>days-i-1);
-    const operations=corridors.map((road,i)=>{
+    const operations=roads.map((road,i)=>{
       const series=periodOffsets.map(age=>{
         const day=29-age, phase=rhythm[(day+i)%7], work=2+(day+2*i)%5;
         return {date:dateLabel(age),work,
@@ -69,7 +70,8 @@
       rec.online=age===0?rate:Math.min(100,Math.max(0,rate+(.18*Math.sin(age*1.3)+.11*Math.cos(age*.69)-.06)));
       return rec;
     });
-    const base={km,count,offline,rate,inventory,daily,operations,active,days,ref,dates:[dateLabel(days-1),dateLabel(0)],
+    const alarm=sum(scope,r=>r.alarm||0);
+    const base={km,count,offline,alarm,fault:offline+alarm,rate,inventory,daily,operations,active,days,ref,dates:[dateLabel(days-1),dateLabel(0)],
       aged:Math.round(count*.042),alerts:incidents.filter(e=>!ref||ref===e.ref),queue:[0,1,2].map(i=>sum(scope,r=>r.queue[i])),
       planned:sum(daily,d=>d.scheduled),missed:sum(daily,d=>d.missed)};
     return base;

@@ -21,13 +21,14 @@
     });
     const routes = new Map();
     const labels = L.layerGroup().addTo(map);
-    const devices = [], visibleStates = new Set(Object.keys(CorridorAssets.states));
+    let explorer;
     const bounds = L.latLngBounds([]);
     const abort = new AbortController();
     let active = '', baseZoom = map.getZoom(), destroyed = false, warned = false;
     const resize = new ResizeObserver(() => {
       if (destroyed) return;
       map.invalidateSize();
+      if(explorer?.refitSite())return;
       if (bounds.isValid()) map.fitBounds(active ? routes.get(active).layer.getBounds() : bounds, framing());
     });
     resize.observe(host);
@@ -42,21 +43,13 @@
       return {color: inks[ref], weight: selected ? 4.1 : 2.5,
         opacity: active && !selected ? .32 : .98, lineCap: 'round'};
     }
-    function syncDevices(){
-      for(const {asset,marker} of devices){
-        if((!active || active===asset.ref) && visibleStates.has(asset.status)) marker.addTo(map);
-        else marker.remove();
-      }
-    }
     function select(ref, fit = true) {
       if (ref && !routes.has(ref)) return;
       active = ref;
-      syncDevices();
+      explorer?.scope(ref);
       for (const [id, road] of routes) {
         road.layer.setStyle(style(id));
         road.glow.setStyle({opacity:active && id!==active ? .04 : .16});
-        road.label.getElement()?.classList.toggle('selected', id === active);
-        road.label.setZIndexOffset(id === active ? 100 : 0);
       }
       if (ref) {
         const road = routes.get(ref);
@@ -75,47 +68,13 @@
     function zoomChanged() {
       const zoom = map.getZoom();
       callbacks.onZoom(2 ** (zoom - baseZoom), zoom <= map.getMinZoom(), zoom >= map.getMaxZoom());
-      arrangeLabels();
     }
-    function arrangeLabels(){
-      const occupied=devices.filter(d=>map.hasLayer(d.marker)).map(d=>{
-        const p=map.latLngToContainerPoint(d.marker.getLatLng());
-        return [p.x-11,p.y-11,p.x+11,p.y+11];
-      });
-      for(const {label} of routes.values()){
-        const span=label.getElement()?.firstElementChild;if(!span)continue;
-        const p=map.latLngToContainerPoint(label.getLatLng()),w=span.offsetWidth/2,h=span.offsetHeight;
-        const offsets=[[0,6],[0,-h-6],[w+10,-h/2],[-w-10,-h/2],[w/2,19],[-w/2,-h-19]];
-        let best=Infinity,placement,rect;
-        for(const [x,y] of offsets){
-          const b=[p.x+x-w,p.y+y,p.x+x+w,p.y+y+h];
-          const overlap=occupied.reduce((n,a)=>n+Math.max(0,Math.min(a[2],b[2])-Math.max(a[0],b[0]))*Math.max(0,Math.min(a[3],b[3])-Math.max(a[1],b[1])),0);
-          if(overlap<best){best=overlap;placement=[x,y];rect=b;}
-          if(!overlap)break;
-        }
-        span.style.transform='translate(calc(-50% + '+placement[0]+'px), '+placement[1]+'px)';
-        occupied.push(rect);
-      }
-    }
-    function activateMarker(marker, name, action) {
-      function bindKeys() {
-        const el=marker.getElement();
-        el.setAttribute('aria-label',name);
-        el.onkeydown=e=>{
-          if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();action();}
-        };
-      }
-      marker.on('click',action).on('add',bindKeys);
-      if(marker.getElement())bindKeys();
-      return marker;
-    }
-    function tag(point, text, city) {
+    function cityLabel(point, text) {
       const name = document.createElement('span');
       name.textContent = text;
       return L.marker([point[1], point[0]], {
-        icon: L.divIcon({className: city ? 'public-city' : 'public-shield', html: name, iconSize: [0, 0]}),
-        interactive: !city, keyboard: !city, title: text, alt: text,
-        zIndexOffset: city ? -1000 : 0
+        icon: L.divIcon({className:'public-city',html:name,iconSize:[0,0]}),
+        interactive:false,keyboard:false,title:text,alt:text,zIndexOffset:-1000
       }).addTo(labels);
     }
     async function load() {
@@ -128,26 +87,18 @@
           const glow=L.geoJSON(feature,{pane:'routeGlow',interactive:false,style:{color:inks[info.ref],weight:9,opacity:.16}}).addTo(map);
           L.geoJSON(feature, {pane:'routeHit',style:{weight:12,opacity:0}})
             .addTo(map).on('click', () => callbacks.onOpen(info.ref));
-          const title = info.ref + ' ' + info.name;
-          const label = activateMarker(tag(info.label,title,false),title+' · 进入线路孪生',()=>callbacks.onOpen(info.ref));
-          label.getElement().style.setProperty('--route', inks[info.ref]);
-          routes.set(info.ref, {info, layer, label, glow});
+          routes.set(info.ref, {info, layer, glow});
           bounds.extend(layer.getBounds());
-          for (const asset of CorridorAssets.samples(feature)){
-            const description=[asset.ref,asset.name,CorridorAssets.states[asset.status]].join(' · ');
-            const marker=L.marker([asset.point[1],asset.point[0]],{
-              icon:L.divIcon({className:'rg-device rg-'+asset.status,html:UI.icon(asset.glyph,14),iconSize:[21,21],iconAnchor:[10,10]}),
-              title:description,alt:description,zIndexOffset:asset.status==='online'?80:240
-            });
-            activateMarker(marker,description,()=>callbacks.onAsset(asset));
-            devices.push({asset,marker});
-          }
         }
-        for (const [name, point] of Object.entries(data.cities)) tag(point, name, true);
-        callbacks.onReady(data.features.map(f => f.properties));
+        for (const [name, point] of Object.entries(data.cities)) cityLabel(point,name);
+        const ledger=RegionalAssetLedger.build(data);
+        explorer=RegionalAssetMap.mount(map,data.features,ledger,{
+          framing,select,reset,changed:callbacks.onMapScope,updated:()=>callbacks.onInventory(ledger)
+        });
+        callbacks.onReady(data.features.map(f => f.properties),ledger,explorer);
         reset();
       } catch (error) {
-        if (!destroyed) callbacks.onError();
+        if (!destroyed){console.error(error);callbacks.onError();}
       }
     }
     streets.on('tileerror', () => {
@@ -169,10 +120,9 @@
     load();
     return {
       select, reset,
-      toggleState(state){if(visibleStates.has(state))visibleStates.delete(state);else visibleStates.add(state);syncDevices();arrangeLabels();return visibleStates.has(state);},
       scale: factor => map.setZoom(map.getZoom() + (factor > 1 ? .75 : -.75)),
       setStreets: enabled => enabled ? streets.addTo(map) : streets.remove(),
-      destroy() {destroyed = true; abort.abort(); resize.disconnect(); map.remove();}
+      destroy() {destroyed = true; explorer?.destroy(); abort.abort(); resize.disconnect(); map.remove();}
     };
   }
   window.PublicRoadMap = {mount};

@@ -6,7 +6,7 @@
   const periods=[7,30];
   function render(el) {
     let topic='device', days=30, ref='', streets=false, compare=['G60','G25','G15'];
-    let data,charts, roads=[], drawFrame;
+    let data,charts, explorer,assetStats,roads=[],drawFrame;
     el.innerHTML=`<main class="rg-cockpit" data-boards="on" data-mobile="left" aria-label="集团高速机电运维综合驾驶舱">
       <div class="rg-map" aria-label="浙江高速公路交互地图"></div>
       <div class="rg-layout">
@@ -17,7 +17,7 @@
         <section class="rg-map-window" aria-label="路网视野"><div class="rg-map-head"><div class="rg-scope rg-glass">${U.icon('road',15)}<select aria-label="按线路筛选指标"><option value="">浙江路网 · 全网</option></select><a class="rg-enter" hidden>进入孪生 ›</a></div>
           <button type="button" class="rg-layer rg-glass" data-action="layer" aria-label="切换街道底图" aria-pressed="false" title="切换底图">${U.icon('map',14)} <span>地形</span></button></div>
           <div class="rg-map-actions rg-glass"><button type="button" data-action="home" aria-label="复位地图" title="全网视野">⌖</button><button type="button" data-action="in" aria-label="放大地图">＋</button><button type="button" data-action="out" aria-label="缩小地图">−</button></div>
-          <div class="rg-legend rg-glass"><span><i></i>高速主线</span>${Object.entries(CorridorAssets.states).map(([s,n])=>`<button type="button" data-state="${s}" aria-pressed="true" title="显示或隐藏${n}设备"><i></i>${n}</button>`).join('')}</div>
+          <div class="rg-legend rg-glass"><button type="button" data-action="back" aria-label="返回上一级地图" hidden>‹</button><button type="button" data-action="browse" disabled>设备分布</button><select class="ra-filter" aria-label="地图设备状态" disabled><option value="all">全部状态</option><option value="fault">仅看故障</option><option value="alarm">在线告警</option><option value="offline">离线</option><option value="online">在线正常</option></select></div>
         </section>
         <aside class="rg-rail rg-right" aria-label="重点关注"></aside>
         <nav class="rg-mobile-nav rg-glass" aria-label="看板切换"><button data-panel="left" aria-pressed="true">监管指标</button><button data-panel="right" aria-pressed="false">重点关注</button><button data-panel="compare" aria-pressed="false">跨线路对标</button></nav>
@@ -49,12 +49,12 @@
     const resize=new ResizeObserver(queuePlots);
     function draw(){
       root.dataset.topic=topic;
-      data=M.report(days,ref);
+      data=M.report(days,ref,assetStats);
       const {list,byRef}=C.catalog(data);
       charts=list;
       const kpis=[['routes','管辖里程',C.fmt(data.km),'km'],['mix','纳管设备',C.fmt(data.count),'台'],
-        ['online','设备在线率',C.fmt(data.rate,1),'%'],['incidents','未闭环重大告警',data.alerts.length,'起']];
-      const captions=[data.active.length+' 条管辖线路',M.categories.length+' 个设备专业','离线 '+C.fmt(data.offline)+' 台','涉及 '+new Set(data.alerts.map(e=>e.ref)).size+' 条线路'];
+        ['online','设备在线率',C.fmt(data.rate,1),'%'],['faults','故障设备',assetStats?C.fmt(data.fault):'…','台']];
+      const captions=[data.active.length+' 条管辖线路',M.categories.length+' 个设备专业','离线 '+C.fmt(data.offline)+' 台',assetStats?'在线告警 '+C.fmt(data.alarm)+' · 离线 '+C.fmt(data.offline):'正在汇总'];
       const icons=['road','db','net','bell'];
       statsPane.innerHTML=kpis.map(([key,name,val,unit],i)=>`<button type="button" data-action="${key}"><i>${U.icon(icons[i],16)}</i><span>${name}</span><strong>${val}<small>${unit}</small></strong><em>${captions[i]}</em></button>`).join('');
       function card(key){
@@ -83,7 +83,7 @@
       const c=charts[key];if(!c)return;
       const benchmark=key.startsWith('peer-');
       const snapshot=['mix','assets','age','ageCounts','offline','orders','critical','coverage'].includes(key);
-      const source=key==='mix'||key==='assets'||key==='offline'||key==='coverage'?'集团演示设备台账，按线路分配汇总':'集团监管演示样本';
+      const source=key==='mix'||key==='assets'||key==='offline'||key==='coverage'?'按统一设备编号汇总的逐设备演示台账与本标签页状态快照':'集团监管演示样本';
       const explanation={
         'peer-energy':'周期内用电量合计 ÷ 演示管理里程。',
         'peer-cost':'周期内运维费用合计 ÷ 演示管理里程。',
@@ -106,15 +106,12 @@
       body.onchange=()=>{const n=selection().length;apply.disabled=n<2||n>3;};
       apply.onclick=()=>{compare=selection();draw();U.closeDrawer();};
     }
-    function showIncidents(items=data.alerts){
-      U.openDrawer('未闭环重大告警',`<div class="rg-drawer"><p>演示告警，点位按公开线形示意定位。</p>${items.map(e=>`<article><strong>${e.title}</strong><dl>${rowsHtml([['所属线路',e.ref],['演示编号',e.record],['处置进度',e.status]])}</dl></article>`).join('')||'<p>当前线路没有未闭环重大告警。</p>'}</div>`);
-    }
     function routeList(){
       const body=U.openDrawer('浙江高速路网',`<div class="rg-drawer"><p>选择线路进入数字孪生一张图。管理里程为原型演示值。</p>${roads.map(r=>`<button class="rg-choose btn" data-ref="${r.ref}">${r.ref}　${r.name}</button>`).join('')}<a class="btn" href="${demoHref}">进入集团运维演示图 ›</a></div>`);
       body.querySelectorAll('[data-ref]').forEach(b=>b.onclick=()=>{U.closeDrawer();location.hash=CorridorAssets.href(b.dataset.ref);});
     }
     function source(){
-      U.openDrawer('集团监管指标来源',`<div class="rg-drawer"><dl>${rowsHtml([['统计范围',scopeName()],['演示周期',periodName()],['上报时间',DB.fmtTime(DB.NOW)],['空间数据','OpenStreetMap 浙江高速主线'],['指标数据','集团原型台账与模拟运营记录']])}</dl><p>管理里程、工单、告警和监管指标采用演示数据。点击各图标题可核对数值和统计口径。</p><a class="btn" href="${demoHref}">查看集团运维演示图 ›</a></div>`);
+      U.openDrawer('集团监管指标来源',`<div class="rg-drawer"><dl>${rowsHtml([['统计范围',scopeName()],['演示周期',periodName()],['上报时间',DB.fmtTime(DB.NOW)],['空间数据','OpenStreetMap 浙江高速主线'],['指标数据','集团原型台账与模拟运营记录']])}</dl><p>集团规模使用逐设备样例。青岭示范段保留原台账编号、告警和业务档案，在 G60 上示意定位。设备状态按设备编号去重，故障设备包括在线告警和离线设备。</p><a class="btn" href="${demoHref}">查看集团运维演示图 ›</a></div>`);
     }
     function boards(open){
       root.dataset.boards=open?'on':'off';
@@ -124,30 +121,33 @@
     draw();
     const map=window.PublicRoadMap.mount($('.rg-map'),{
       onOpen:id=>{location.hash=CorridorAssets.href(id);},
-      onAsset(asset){
-        const event=asset.event, state=CorridorAssets.states[asset.status];
-        U.openDrawer(asset.name,`<div class="rg-drawer"><dl>${rowsHtml([['设备编号',asset.id],['所属线路',asset.ref+' '+asset.road],['设备状态',state],['经纬度',asset.point.map(n=>n.toFixed(5)).join('，')],...(event?[['告警',event.title],['处置进度',event.status]]:[])])}</dl><p>样例设备，按公开路线示意定位。</p><a class="btn primary" href="${CorridorAssets.href(asset.ref,asset.id)}">查看三维工点 ›</a></div>`);
+      onInventory(ledger){assetStats=ledger.statsByRoute();draw();},
+      onMapScope(state){
+        const b=$('[data-action=browse]');b.textContent=state.scope+' · '+C.fmt(state.total)+' 台 ›';b.title='展开设备分布';b.disabled=false;
+        $('[data-action=back]').hidden=!state.up;
+        const filter=$('.ra-filter');filter.value=state.filter;filter.disabled=false;
       },
       frame:()=>$('.rg-map-window').getBoundingClientRect(),
       frameElement:$('.rg-map-window'),
       onZoom(_,min,max){$('[data-action=in]').disabled=max;$('[data-action=out]').disabled=min;},
-      onReady(items){roads=items;scopeSelect.innerHTML='<option value="">浙江路网 · 全网</option>'+items.map(x=>`<option value="${x.ref}">${x.ref} ${x.name}</option>`).join('');},
+      onReady(items,ledger,view){explorer=view;assetStats=ledger.statsByRoute();draw();roads=items;scopeSelect.innerHTML='<option value="">浙江路网 · 全网</option>'+items.map(x=>`<option value="${x.ref}">${x.ref} ${x.name}</option>`).join('');},
       onSelect(id){scopeSelect.value=id;const link=$('.rg-enter');link.hidden=!id;if(id)link.href=CorridorAssets.href(id);if(ref===id)return;ref=id;draw();},
       onError(){scopeSelect.disabled=true;$('.rg-map-head').insertAdjacentHTML('beforeend','<button type="button" data-action="reload" class="rg-glass">重载线路</button>');}
     });
     const actions={
-      routes:routeList,incidents:()=>showIncidents(),mix:()=>detail('mix'),online:()=>detail('online'),
+      routes:routeList,browse:()=>explorer?.browse(),back:()=>explorer?.back(),mix:()=>{explorer?.setFilter('all');explorer?.browse();},
+      faults:()=>{explorer?.setFilter('fault');explorer?.browse();},online:()=>detail('online'),
       compare:choosePeers,source,home:map.reset,in:()=>map.scale(1.25),out:()=>map.scale(.8),reload:U.render,
       layer:()=>{streets=!streets;map.setStreets(streets);const b=$('[data-action=layer]');b.setAttribute('aria-pressed',String(streets));b.setAttribute('aria-label',streets?'切换地形底图':'切换街道底图');b.querySelector('span').textContent=streets?'街道':'地形';}
     };
     root.onclick=e=>{
       const b=e.target.closest('button');if(!b)return;
-      if(b.dataset.state)b.setAttribute('aria-pressed',String(map.toggleState(b.dataset.state)));
-      else if(b.dataset.topic){topic=b.dataset.topic;draw();}
+      if(b.dataset.topic){topic=b.dataset.topic;draw();}
       else if(b.dataset.panel){root.dataset.mobile=b.dataset.panel;root.querySelectorAll('[data-panel]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));queuePlots();}
       else if(b.dataset.detail)detail(b.dataset.detail);
       else if(b.dataset.action)actions[b.dataset.action]?.();
     };
+    $('.ra-filter').onchange=e=>explorer?.setFilter(e.target.value);
     scopeSelect.onchange=()=>scopeSelect.value?map.select(scopeSelect.value):map.reset();
     $('.rg-period').onchange=e=>{days=Number(e.target.value);draw();};
     return ()=>{
