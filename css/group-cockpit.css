@@ -171,3 +171,32 @@
   .network-left,.network-right {max-height:calc(100% - 65px);}
   .network-kpis,.network-bottom button {padding-block:6px;}
 }
+
+/* Geographic roads share the cockpit panels; only the map surface handles gestures. */
+.public-cockpit .network-map {z-index:0;isolation:isolate;background:#153544;font-family:var(--font);}
+.public-cockpit .network-tools,.public-cockpit .network-attribution {z-index:2;}
+.public-cockpit .network-attribution {pointer-events:auto;padding:3px 7px;border-radius:4px;background:#0c2434e8;bottom:4px;}
+.public-cockpit .network-attribution a {text-decoration:underline;text-underline-offset:2px;}
+.public-road {display:flex;align-items:center;gap:10px;padding:7px 9px;width:100%;border-radius:5px;text-align:left;}
+.public-road b {min-width:53px;padding:2px 3px;border:1px solid var(--route);border-radius:4px;color:var(--route);text-align:center;font:650 12px/1.25 var(--font);}
+.public-road i {margin-left:auto;color:#9cb6bc;font-style:normal;}
+.public-road:hover,.public-road[aria-pressed=true] {background:#244d5c;}
+.public-road[aria-pressed=true] i {color:var(--route);}
+.public-basemap {display:flex;gap:3px;margin:2px 14px 10px;border-radius:5px;background:#091e2b;padding:3px;}
+.public-basemap button {flex:1;padding:3px;font-size:12px;color:#b1c6cb;border-radius:3px;}
+.public-basemap button[aria-pressed=true] {background:#255164;color:#f0f8fa;}
+.public-shield span,.public-city span {position:absolute;white-space:nowrap;line-height:1;}
+.public-shield span {transform:translate(-50%,-50%);padding:3px 6px;border-radius:4px;background:#0b2937f5;color:var(--route);border:1px solid var(--route);font:700 11px/1.05 var(--font);cursor:pointer;}
+.public-shield.selected span,.public-shield:focus-visible span {background:var(--route);color:#10242e;}
+.public-city {pointer-events:none!important;}
+.public-city span {transform:translate(4px,2px);color:#e9f1e6;font:600 12px/1.1 var(--font);text-shadow:0 1px 3px #001b22,1px 0 2px #001b22,-1px 0 2px #001b22;}
+.public-city::before {content:'';display:block;width:5px;height:5px;transform:translate(-50%,-50%);background:#e5ebe0;border:1px solid #203d44;border-radius:50%;}
+.public-street-tiles {filter:brightness(.77) saturate(.68);}
+@media(max-width:760px){
+  .public-cockpit {grid-template-rows:auto minmax(255px,1fr) auto minmax(0,auto) auto;}
+  .public-cockpit .network-attribution {top:auto;bottom:auto;grid-row:2;align-self:end;right:3px;}
+  .public-cockpit[data-boards=off] .network-attribution {grid-row:1;top:auto;}
+  .public-cockpit .public-road {padding-block:5px;}
+  .public-city span {font-size:10px;}
+  .public-shield span {font-size:10px;padding:2px 4px;}
+}

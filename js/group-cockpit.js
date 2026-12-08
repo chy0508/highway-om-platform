@@ -2,7 +2,7 @@
   'use strict';
   const D=window.DB, U=window.UI, N=window.GroupNetwork;
   const num=n=>n.toLocaleString('zh-CN');
-  const href=(line)=>U.moduleHref('dashboard',line?{line:line.id}:{});
+  const href=(line)=>U.moduleHref('dashboard',line?{line:line.id}:{scope:'demo'});
   const sectionHref=section=>{
     const road=Twin.ROAD_SCENES.find(r=>r.km>=section.from&&r.km<section.to);
     const tunnel=D.TUNNELS.find(t=>t.start>=section.from&&t.start<section.to);
@@ -10,20 +10,23 @@
   };
   function render(el,params) {
     const line=N.lines.find(l=>l.id===params.line);
+    const geographic=!line && params.scope!=='demo';
+    const demoLabel=geographic?'（演示）':'';
+    let publicRoads=[], activeRef='', loadFailed=false, streets=false;
     const scope=line?[line]:N.lines;
     const events=N.events().filter(e=>scope.some(l=>l.id===e.line));
     const stats=N.totals(scope), scopeName=line?.name||'集团路网';
     const sections=line?N.sections(line):[];
     const plans=N.plans(scope), trend=N.energy(scope);
-    let selected=events[0], tab='roads';
+    let selected=events.find(e=>e.id===params.event)||events[0], tab='roads';
     const plansLabel=line?'线路养护':'全网养护';
     const sampleLink=U.moduleHref('dashboard',{scope:'sample'});
     const pct=counts=>(counts.online/counts.total*100).toFixed(1)+'%';
     const lineFor=e=>N.lines.find(l=>l.id===e.line);
-    const metric=(label,value,unit,action)=>`<button type="button" data-action="${action}"><strong>${value}<small>${unit}</small></strong><span>${label}</span></button>`;
+    const metric=(label,value,unit,action)=>`<button type="button" data-action="${action}"><strong>${value}<small>${unit}</small></strong><span>${label}${demoLabel}</span></button>`;
     const trendPoints=trend.map((v,i)=>`${4+i*112/(trend.length-1)},${27-(v-Math.min(...trend))/(Math.max(...trend)-Math.min(...trend)||1)*22}`).join(' ');
-    el.innerHTML=`<main class="network-cockpit" data-boards="on" aria-label="${scopeName}综合驾驶舱">
-      <div class="network-map"></div>
+    el.innerHTML=`<main class="network-cockpit${geographic?' public-cockpit':''}" data-boards="on" aria-label="${scopeName}综合驾驶舱">
+      <div class="network-map"${geographic?' aria-label="浙江高速公路交互地图"':''}></div>
       <section class="network-kpis net-glass" aria-label="${scopeName}运行指标">
         ${metric(line?'线路管辖里程':'集团管辖里程',num(stats.km),'km','routes')}
         ${metric('纳管设备',num(stats.total),'台','devices')}
@@ -32,13 +35,15 @@
       </section>
       <div class="network-compact"><button type="button" data-side="left">管辖路网</button><button type="button" data-side="right">故障处置</button></div>
       <aside class="network-left net-glass" aria-label="管辖路网">
-        <header><div><small>路网运行监测</small><h2>${line?line.name:'集团路网总览'}</h2></div>
-          ${line?`<a href="${href()}" class="net-back">‹ 全网</a>`:`<span class="net-count">${N.lines.length} 条线路</span>`}</header>
-        <div class="network-tabs" aria-label="路网看板"><button type="button" data-tab="roads" aria-pressed="true">${U.icon('road',14)} ${line?'路段':'路线'}</button><button type="button" data-tab="devices" aria-pressed="false">${U.icon('dev',14)} 设备</button></div>
+        <header><div><small>${geographic?'公开地理路网':'路网运行监测'}</small><h2>${geographic?'浙江高速路网':line?line.name:'集团路网总览'}</h2></div>
+          ${line?`<a href="${href()}" class="net-back">‹ 全网</a>`:`<span class="net-count">${geographic?'':N.lines.length+' 条线路'}</span>`}</header>
+        <div class="network-tabs" aria-label="路网看板"><button type="button" data-tab="roads" aria-pressed="true">${U.icon('road',14)} ${geographic?'高速线路':line?'路段':'路线'}</button><button type="button" data-tab="devices" aria-pressed="false">${U.icon('dev',14)} 设备${demoLabel}</button></div>
         <div class="network-inventory"></div>
+        ${geographic?`<div class="public-basemap" aria-label="底图选择"><button type="button" data-base="terrain" aria-pressed="true">地形底图</button><button type="button" data-base="streets" aria-pressed="false">街道底图</button></div>`:''}
+        ${!line?`<a class="net-panel-foot" href="${geographic?href():U.moduleHref('dashboard')}">${geographic?'查看集团运维演示图':'查看浙江真实高速路网'} <span>›</span></a>`:''}
         ${line===N.sample?`<a class="net-panel-foot" href="${sampleLink}">进入 A 高速示范段驾驶舱 <span>›</span></a>`:''}
       </aside>
-      <aside class="network-right net-glass" aria-label="故障处置"><header><div><small>${scopeName} · 待处置</small><h2>故障处置</h2></div><button type="button" data-action="all-events" class="net-event-count" aria-label="查看全部 ${events.length} 起待处置事件">${events.length}</button></header>
+      <aside class="network-right net-glass" aria-label="故障处置"><header><div><small>${scopeName}${demoLabel} · 待处置</small><h2>故障处置</h2></div><button type="button" data-action="all-events" class="net-event-count" aria-label="查看全部 ${events.length} 起待处置事件">${events.length}</button></header>
         <div class="network-inspector"></div>
       </aside>
       <div class="network-tools" role="group" aria-label="地图工具">
@@ -48,11 +53,11 @@
         <button type="button" data-action="reset" aria-label="复位地图" title="返回初始视野">⌖</button>
       </div>
       <footer class="network-bottom">
-        <button type="button" class="net-glass net-plan" data-action="plans">${U.icon('task',20)}<span><small>${plansLabel} · ${plans.length} 项计划</small><b>${plans[0]?.title||'暂无计划'}</b></span><time>${plans[0]?.time.split('—')[0]||''}</time><i>›</i></button>
-        <button type="button" class="net-glass net-energy" data-action="energy">${U.icon('opt',20)}<span><small>单位工况能耗</small><b>${trend.at(-1).toFixed(2)} <em>kWh/千车·km</em></b></span><svg viewBox="0 0 120 32" aria-hidden="true"><polyline points="${trendPoints}"/></svg><i>›</i></button>
+        <button type="button" class="net-glass net-plan" data-action="plans">${U.icon('task',20)}<span><small>${plansLabel}${demoLabel} · ${plans.length} 项计划</small><b>${plans[0]?.title||'暂无计划'}</b></span><time>${plans[0]?.time.split('—')[0]||''}</time><i>›</i></button>
+        <button type="button" class="net-glass net-energy" data-action="energy">${U.icon('opt',20)}<span><small>单位工况能耗${demoLabel}</small><b>${trend.at(-1).toFixed(2)} <em>kWh/千车·km</em></b></span><svg viewBox="0 0 120 32" aria-hidden="true"><polyline points="${trendPoints}"/></svg><i>›</i></button>
       </footer>
-      <div class="network-key"><span><i></i>管辖高速</span><span><i></i>异常</span><span><i></i>严重</span></div>
-      <small class="network-attribution">示意地形 · 演示数据</small>
+      ${geographic?'':`<div class="network-key"><span><i></i>管辖高速</span><span><i></i>异常</span><span><i></i>严重</span></div>`}
+      <small class="network-attribution">${geographic?`路线 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap 贡献者</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">地形来源</a>`:'示意地形 · 演示数据'}</small>
     </main>`;
     const root=el.querySelector('.network-cockpit');
     const inventory=root.querySelector('.network-inventory');
@@ -67,6 +72,12 @@
     setSide('left');setBoards(U.cockpitPanelState().lists??true);U.bindBoardToggle(setBoards);
     function drawInventory(){
       root.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
+      if(geographic && tab==='roads'){
+        inventory.classList.remove('net-route-totals');
+        inventory.innerHTML=publicRoads.map(road=>`<button type="button" class="public-road" data-road="${road.ref}" aria-pressed="${activeRef===road.ref}" style="--route:${road.color}"><b>${road.ref}</b><span>${road.name}</span><i>⌖</i></button>`).join('') ||
+          (loadFailed?'<button type="button" data-action="retry">重新加载高速坐标</button>':'<p>正在载入高速坐标…</p>');
+        return;
+      }
       const row=(name,val,last,action,accent,kind,link,rate)=> {
         const content=`<span><i></i>${name}</span><b>${val}</b>${rate?`<small>${rate}</small>`:''}<em class="${kind||''}">${last}</em>`;
         return link?`<a class="network-row ${accent}" href="${link}">${content}</a>`:`<button type="button" class="network-row ${accent}" ${action}>${content}</button>`;
@@ -110,6 +121,7 @@
         ${others.length>2?`<button type="button" class="net-panel-foot" data-action="all-events">查看全部 ${events.length} 起事件 <span>›</span></button>`:''}`;
     }
     function chooseEvent(id){
+      if(geographic){U.go('dashboard',{scope:'demo',event:id});return;}
       selected=events.find(e=>e.id===id)||selected;
       drawInventory();drawInspector();map.setEvent(selected,true);setBoards(true);setSide('right');
     }
@@ -126,13 +138,22 @@
     }
     const zoomValue=root.querySelector('.network-zoom');
     const zoomIn=root.querySelector('[data-action=zoom-in]'),zoomOut=root.querySelector('[data-action=zoom-out]');
-    const map=window.GroupTerrainMap.mount(root.querySelector('.network-map'),line,events,chooseEvent,showSection,(zoom,atMin,atMax)=>{
+    const onZoom=(zoom,atMin,atMax)=>{
       zoomValue.textContent=Math.round(zoom*100)+'%';
       zoomIn.disabled=atMax;zoomOut.disabled=atMin;
-    });
-    map.setEvent(selected);drawInventory();drawInspector();
+    };
+    const host=root.querySelector('.network-map');
+    const map=geographic?window.PublicRoadMap.mount(host,{
+      onZoom,
+      onReady(roads){publicRoads=roads;root.querySelector('.net-count').textContent=roads.length+' 条高速';drawInventory();},
+      onSelect(ref){activeRef=ref;drawInventory();},
+      onError(){loadFailed=true;drawInventory();}
+    }):window.GroupTerrainMap.mount(host,line,events,chooseEvent,showSection,onZoom);
+    if(!geographic) map.setEvent(selected,Boolean(params.event));
+    drawInventory();drawInspector();
     const actions={
-      routes:()=>{tab='roads';drawInventory();setBoards(true);setSide('left');},
+      retry:U.render,
+      routes:()=>{if(geographic){location.hash=href();return;}tab='roads';drawInventory();setBoards(true);setSide('left');},
       devices:()=>{tab='devices';drawInventory();setBoards(true);setSide('left');},
       'all-events':allEvents,detail:()=>showEventDetails(selected),
       plans:()=>U.openDrawer(scopeName+' · 养护计划',plans.map(p=>`<div class="evi"><b>${p.title}</b><div class="src">${p.line.name} · ${p.site} · ${p.time}</div>${p.task?`<a href="${U.moduleHref('tasks',{id:p.task})}">查看任务 ›</a>`:''}</div>`).join('')),
@@ -144,6 +165,11 @@
     };
     root.addEventListener('click',e=>{
       const b=e.target.closest('button');if(!b)return;
+      if(b.dataset.road){map.select(b.dataset.road);return;}
+      if(b.dataset.base){
+        streets=b.dataset.base==='streets';map.setStreets(streets);
+        root.querySelectorAll('[data-base]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));return;
+      }
       if(b.dataset.action){actions[b.dataset.action]();return;}
       if(b.dataset.tab){tab=b.dataset.tab;drawInventory();return;}
       if(b.dataset.side){setBoards(true);setSide(b.dataset.side);return;}
