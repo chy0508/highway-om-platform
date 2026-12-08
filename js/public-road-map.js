@@ -5,7 +5,7 @@
   const dataUrl = 'assets/geography/zhejiang-motorways.geojson';
   function mount(host, callbacks) {
     const map = L.map(host, {
-      zoomControl: false, attributionControl: false, renderer: L.canvas({tolerance: 5}),
+      zoomControl: false, attributionControl: false, renderer: L.svg(),
       zoomSnap: .25, minZoom: 3, maxZoom: 17,
       maxBounds: [[-85, -180], [85, 180]], maxBoundsViscosity: .9
     }).setView([29.45, 120.1], 7.5);
@@ -18,27 +18,34 @@
     });
     const routes = new Map();
     const labels = L.layerGroup().addTo(map);
+    const incidentMarkers = [];
     const bounds = L.latLngBounds([]);
     const abort = new AbortController();
     let active = '', baseZoom = map.getZoom(), destroyed = false, warned = false;
-    const resize = new ResizeObserver(() => map.invalidateSize());
+    const resize = new ResizeObserver(() => {
+      if (destroyed) return;
+      map.invalidateSize();
+      if (bounds.isValid()) map.fitBounds(active ? routes.get(active).layer.getBounds() : bounds, framing());
+    });
     resize.observe(host);
     function framing() {
-      const root = host.closest('.network-cockpit');
-      const wide = root.clientWidth > 760 && root.dataset.boards === 'on';
-      const rail = wide ? (root.querySelector('.network-left').offsetWidth + 22) : 0;
-      const usableRail = Math.min(rail, host.clientWidth * .26);
-      return {paddingTopLeft: [usableRail + 15, wide ? 96 : 15],
-        paddingBottomRight: [usableRail + 15, wide ? 80 : 20], animate: false};
+      const full = host.getBoundingClientRect(), frame = callbacks.frame();
+      return {paddingTopLeft: [Math.max(0,frame.left-full.left)+10,Math.max(0,frame.top-full.top)+24],
+        paddingBottomRight: [Math.max(0,full.right-frame.right)+10,Math.max(0,full.bottom-frame.bottom)+15], animate:false};
     }
     function style(ref) {
       const selected = ref === active;
-      return {color: routes.get(ref).info.color,
-        weight: selected ? 5 : 3.5, opacity: active && !selected ? .38 : 1, lineCap: 'round'};
+      const accent = selected || (!active && ref === 'G60');
+      return {color: accent ? '#48e6e1' : '#83c5ec', weight: accent ? 4.6 : 2.7,
+        opacity: active && !selected ? .54 : .98, lineCap: 'round'};
     }
     function select(ref, fit = true) {
       if (ref && !routes.has(ref)) return;
       active = ref;
+      for (const item of incidentMarkers) {
+        if (!ref || item.ref === ref) item.marker.addTo(map);
+        else item.marker.remove();
+      }
       for (const [id, road] of routes) {
         road.layer.setStyle(style(id));
         road.label.getElement()?.classList.toggle('selected', id === active);
@@ -62,6 +69,18 @@
       const zoom = map.getZoom();
       callbacks.onZoom(2 ** (zoom - baseZoom), zoom <= map.getMinZoom(), zoom >= map.getMaxZoom());
     }
+    function activateMarker(marker, name, action) {
+      function bindKeys() {
+        const el=marker.getElement();
+        el.setAttribute('aria-label',name);
+        el.onkeydown=e=>{
+          if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();action();}
+        };
+      }
+      marker.on('click',action).on('add',bindKeys);
+      if(marker.getElement())bindKeys();
+      return marker;
+    }
     function tag(point, text, city) {
       const name = document.createElement('span');
       name.textContent = text;
@@ -79,13 +98,29 @@
         if (destroyed) return;
         for (const feature of data.features) {
           const info = feature.properties;
-          const layer = L.geoJSON(feature, {style: {color: info.color, weight: 3.5, opacity: 1}})
+          const layer = L.geoJSON(feature, {interactive:false,style:{color:info.color,weight:3.5}}).addTo(map);
+          L.geoJSON(feature, {style:{weight:12,opacity:0}})
             .addTo(map).on('click', () => select(info.ref));
-          const label = tag(info.label, info.ref, false).on('click', () => select(info.ref));
+          const title = info.ref + ' ' + info.name;
+          const label = activateMarker(tag(info.label,title,false),title,()=>select(info.ref));
           label.getElement().style.setProperty('--route', info.color);
-          label.getElement().setAttribute('aria-label', info.ref + ' ' + info.name);
           routes.set(info.ref, {info, layer, label});
           bounds.extend(layer.getBounds());
+          for (const event of callbacks.markers.filter(e => e.ref === info.ref)) {
+            let nearest, best = Infinity;
+            for (const line of feature.geometry.coordinates) for (const point of line) {
+              const distance = ((point[0]-event.location[0])*.87)**2 + (point[1]-event.location[1])**2;
+              if (distance < best) {best=distance; nearest=point;}
+            }
+            if (!nearest) continue;
+            const description = '演示告警 · '+event.ref+' '+event.title;
+            const marker = L.marker([nearest[1],nearest[0]], {
+              icon:L.divIcon({className:'rg-incident-pin',iconSize:[13,13],iconAnchor:[6,6]}),
+              title:description,alt:description,zIndexOffset:300
+            });
+            activateMarker(marker,description,()=>callbacks.onIncident(event));
+            incidentMarkers.push({ref:event.ref,marker});
+          }
         }
         for (const [name, point] of Object.entries(data.cities)) tag(point, name, true);
         callbacks.onReady(data.features.map(f => f.properties));
@@ -101,6 +136,11 @@
       }
     });
     map.on('zoomend', zoomChanged);
+    fetch('assets/geography/zhejiang-outline.geojson',{signal:abort.signal})
+      .then(r => r.ok ? r.json() : null).then(shape => {
+        if(shape && !destroyed) L.geoJSON(shape,{interactive:false,
+          style:{color:'#b1d8c8',weight:1.2,opacity:.68,fill:false}}).addTo(map).bringToBack();
+      }).catch(()=>{ /* Road data and the terrain are independently usable. */ });
     load();
     return {
       select, reset,

@@ -1,0 +1,136 @@
+(function(){
+  'use strict';
+  const M=window.RegionalMetrics;
+  const palette=['#35dbe7','#68baf6','#969ff4','#6ec8b0','#70a6da','#b3d8ec'];
+  const topics=[
+    ['device','设备运行','dev'],['asset','资产台账','db'],['work','运维业务','task'],
+    ['energy','能耗与双碳','opt'],['safety','安全合规','shield'],['service','服务质量','net'],['cost','成本绩效','cost']
+  ];
+  const layouts={
+    device:['online','mix','offline','age','alarms','orders','inspection','outage'],
+    asset:['mix','assets','age','ageCounts','online','offline','orders','inspection'],
+    work:['volume','orders','inspection','repair','alarms','outage','offline','online'],
+    energy:['energyDay','energyRank','carbon','energyMean','costDay','costRank','online','inspection'],
+    safety:['alarms','critical','inspection','offline','orders','online','outage','overdue'],
+    service:['online','outage','first','coverage','alarms','orders','inspection','repair'],
+    cost:['costDay','costRank','energyRank','repair','volume','orders','inspection','first']
+  };
+  const comparisons=[
+    ['repair','平均修复时长','h',1],['energy','单位里程能耗','kWh/km',0],
+    ['cost','单位里程运维成本','元/km',0],['first','一次修复率','%',1]
+  ];
+  const fmt=(n,p=0)=>Number(n).toLocaleString('zh-CN',{minimumFractionDigits:p,maximumFractionDigits:p});
+  const colors=['#46e0e6','#67b5f6','#9aa9fb'];
+  const legend=(labels,cols)=>labels.map((s,i)=>`<span><i style="--ink:${cols[i]}"></i>${s}</span>`).join('');
+  const heading=(name,unit)=>`${name}${unit?` <small>${unit}</small>`:''}`;
+  function bars(title,rows,unit,precision=0) {return {kind:'bars',title,rows,unit,precision};}
+  function progress(title,value,target) {return {kind:'progress',title,value,target,unit:'%',precision:1};}
+  function sampleBuckets(daily,count) {
+    return Array.from({length:Math.min(count,daily.length)},(_,i)=>{
+      const n=Math.min(count,daily.length);
+      return daily.slice(Math.floor(i*daily.length/n),Math.floor((i+1)*daily.length/n));
+    });
+  }
+  function catalog(r){
+    const {daily,active,operations}=r;
+    const periods=sampleBuckets(daily,7);
+    const sum=(arr,k)=>arr.reduce((v,o)=>v+o[k],0);
+    const last=arr=>arr[arr.length-1];
+    const rank=(title,key,unit,precision=0)=>bars(title,[...active].sort((a,b)=>b[key]-a[key]).slice(0,3).map(x=>[x.ref,x[key]]),unit,precision);
+    const series=(kind,title,buckets,keys,names,unit,precision=0,aggregate='sum')=>{
+      const labels=buckets.map(g=>g.length===1?g[0].label:`${g[0].label}–${last(g).label}`);
+      const values=keys.map(k=>buckets.map(g=>aggregate==='end'?last(g)[k]:sum(g,k)));
+      return {kind,title,labels,values,names,unit,precision};
+    };
+    const snap=(title,labels,values,unit,kind='stages')=>({kind,title,rows:labels.map((s,i)=>[s,values[i]]),unit,precision:0});
+    const inspection=100*(r.planned-r.missed)/r.planned;
+    const byRef=Object.fromEntries(operations.map(row=>[row.ref,row]));
+    const list={
+      online:{...series('line','设备在线率',periods,['online'],['在线率'],'%',1,'end'),target:98},
+      mix:{kind:'mix',title:'设备专业构成',rows:M.categories.map((k,i)=>[DB.CATS[k].name,r.inventory[i]]),unit:'台',precision:0},
+      offline:rank('离线设备分布','offline','台'),
+      age:progress('超期服役占比',r.aged/r.count*100),
+      alarms:series('columns','告警新增与闭环',periods,['newCount','closed'],['新增','闭环'],'起'),
+      orders:snap('工单处置进度',['待派单','处理中','待验收'],r.queue,'项'),
+      inspection:progress('巡检计划完成率',inspection,98),
+      outage:series('columns','服务中断时长',sampleBuckets(daily,4),['outage'],['中断时长'],'h',1),
+      assets:bars('线路资产规模',active.map(v=>[v.ref,v.inventory.reduce((a,b)=>a+b,0)]).sort((a,b)=>b[1]-a[1]).slice(0,3),'台'),
+      ageCounts:snap('资产服役状态',['在役期内','超期服役'],[r.count-r.aged,r.aged],'台'),
+      volume:series('columns','完成维修工单',periods,['work'],['完成工单'],'项'),
+      repair:rank('平均修复时长','repair','h',1),
+      energyDay:series('line','日用电量',periods,['energy'],['用电量'],'kWh',0,'end'),
+      energyRank:rank('单位里程能耗','energy','kWh/km'),
+      carbon:{kind:'value',title:'用电折算排放',value:sum(daily,'energy')*.52/1000,unit:'tCO₂',precision:1,note:'演示因子 0.52 kgCO₂/kWh'},
+      energyMean:{kind:'value',title:'日均用电量',value:sum(daily,'energy')/r.days,unit:'kWh',precision:0,note:`${r.days} 日用电合计 ÷ 统计天数`},
+      costDay:series('line','日运维费用',periods,['cost'],['运维费用'],'元',0,'end'),
+      costRank:rank('单位里程运维成本','cost','元/km'),
+      critical:bars('未闭环重大告警',active.map(v=>[v.ref,r.alerts.filter(a=>a.ref===v.ref).length]).sort((a,b)=>b[1]-a[1]).slice(0,3),'起'),
+      overdue:snap('巡检执行情况',['已完成','未完成'],[r.planned-r.missed,r.missed],'项'),
+      first:rank('一次修复率','first','%',1),
+      coverage:{kind:'value',title:'在线服务设备',value:r.count-r.offline,unit:'台',precision:0,note:`当前纳管 ${fmt(r.count)} 台`}
+    };
+    return {list,byRef};
+  }
+  function content(chart) {
+    const {kind,rows,unit,precision}=chart;
+    if(kind==='line'||kind==='columns'){
+      const inks=kind==='columns'&&chart.names.length>1?['#ffc06c','#66c3f4']:[palette[0]];
+      return `<div class="rg-series"><div class="rg-chart-key">${legend(chart.names,inks)}${chart.target?`<span>┄ 目标 ${chart.target}%</span>`:''}</div><div class="rg-plot"></div></div>`;
+    }
+    if(kind==='mix'){
+      const total=rows.reduce((v,row)=>v+row[1],0);
+      let pos=0;
+      const stops=rows.map(([,n],i)=>{const from=pos;pos+=100*n/total;return `${palette[i]} ${from}% ${pos}%`;});
+      return `<div class="rg-mix"><div class="rg-donut" style="--ring:conic-gradient(${stops.join(',')})"><div><strong>${fmt(total)}</strong><small>台</small></div></div><div class="rg-mix-key">${rows.map(([name,n],i)=>`<div title="${name} · ${fmt(n)} 台"><i style="--ink:${palette[i]}"></i><span>${name}</span><b>${fmt(100*n/total,1)}%</b></div>`).join('')}</div></div>`;
+    }
+    if(kind==='bars'){
+      const max=Math.max(1,...rows.map(row=>row[1]));
+      return `<div class="rg-bars">${rows.map(([name,n],i)=>`<div class="rg-bar-row"><span>${name}</span><i><em style="width:${n/max*95}%;--ink:${colors[i%3]}"></em></i><b>${fmt(n,precision)}</b></div>`).join('')}</div>`;
+    }
+    if(kind==='stages')return `<div class="rg-stages">${rows.map(([name,n])=>`<div><span>${name}</span><b>${fmt(n)}</b></div>`).join('')}</div>`;
+    if(kind==='progress')return `<div class="rg-progress"><strong>${fmt(chart.value,1)}<small>%</small></strong><div class="rg-track"><i style="width:${chart.value}%;--ink:${chart.target?palette[0]:'#edb45e'}"></i>${chart.target?`<em style="left:${chart.target}%"></em>`:''}</div>${chart.target?`<small>目标 ${chart.target}%</small>`:''}</div>`;
+    return `<div class="rg-value"><strong>${fmt(chart.value,precision)} <small>${unit}</small></strong><span>${chart.note||''}</span></div>`;
+  }
+  function plot(el,c){
+    const w=el.clientWidth,h=el.clientHeight;
+    if(w<40||h<22)return;
+    const f=Math.max(9,Math.min(18,Math.round(w*.029))), digits=Math.max(...c.values.flat()).toFixed(0).length;
+    const left=Math.max(28,(digits+1)*f*.68+7),right=9,top=f+3,bottom=f+6;
+    const height=Math.max(2,h-top-bottom),width=w-left-right, xs=c.labels.length;
+    const max=Math.max(1,...c.values.flat()), min=Math.min(...c.values.flat());
+    const lo=c.target?Math.floor(Math.min(c.target,min)-.4):0;
+    const hi=c.target?Math.min(100,Math.ceil(max+.5)):max*1.12;
+    const y=v=>top+height*(1-(v-lo)/(hi-lo));
+    const x=i=>left+width*(i+.5)/xs;
+    let drawing='';
+    for(const v of [lo,(lo+hi)/2,hi]){
+      const tick=c.target?fmt(v,v%1?1:0):max>=1000?(v/1000).toFixed(1)+'k':fmt(v,max<8?1:0);
+      drawing+=`<path d="M${left} ${y(v)}h${width}" class="rg-gridline"/><text x="${left-5}" y="${y(v)+3}" text-anchor="end">${tick}</text>`;
+    }
+    if(c.target)drawing+=`<path d="M${left} ${y(c.target)}h${width}" class="rg-goal"/>`;
+    c.values.forEach((vals,j)=>{
+      const ink=c.values.length>1?['#ffc06c','#6ec8fb'][j]:palette[0];
+      if(c.kind==='line')drawing+=`<polyline points="${vals.map((v,i)=>`${x(i)},${y(v)}`).join(' ')}" fill="none" stroke="${ink}" stroke-width="2.4"/>`;
+      vals.forEach((v,i)=>{
+        const tip=`<title>${c.labels[i]} · ${c.names[j]} ${fmt(v,c.precision)} ${c.unit}</title>`;
+        if(c.kind==='line')drawing+=`<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="${ink}">${tip}</circle>`;
+        else {
+          const bw=Math.min(width/xs*.68/c.values.length,w*.09);
+          drawing+=`<rect x="${x(i)+(j-c.values.length/2)*bw}" y="${y(v)}" width="${Math.max(1,bw-1)}" height="${Math.max(0,y(0)-y(v))}" rx="1.5" fill="${ink}">${tip}</rect>`;
+          if(c.values.length===1)drawing+=`<text x="${x(i)}" y="${y(v)-3}" text-anchor="middle">${fmt(v,c.precision)}</text>`;
+        }
+      });
+    });
+    c.labels.forEach((lbl,i)=>{
+      if(xs<=4||i===0||i===Math.floor(xs/2)||i===xs-1)
+        drawing+=`<text x="${x(i)}" y="${h-2}" text-anchor="middle">${lbl.split('–').pop()}</text>`;
+    });
+    el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" style="font-size:${f}px" aria-label="${c.title}">${drawing}</svg>`;
+  }
+  function tableRows(c){
+    if(c.rows)return c.rows.map(([label,n])=>[label,`${fmt(n,c.precision)} ${c.unit}`]);
+    if(c.values)return c.labels.map((s,i)=>[s,c.values.map((row,j)=>`${c.names[j]} ${fmt(row[i],c.precision)} ${c.unit}`).join('　')]);
+    return [[c.title,`${fmt(c.value,c.precision)} ${c.unit}`],...(c.target?[['目标',c.target+'%']]:[])];
+  }
+  window.RegionalCharts={topics,layouts,comparisons,fmt,heading,catalog,content,plot,tableRows,bars};
+})();
