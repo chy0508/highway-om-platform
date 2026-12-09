@@ -15,10 +15,62 @@
     service:['online','outage','first','coverage','alarms','orders','inspection','repair'],
     cost:['costDay','costRank','energyRank','repair','volume','orders','inspection','first']
   };
-  const comparisons=[
-    ['repair','平均修复时长','h',1],['energy','单位里程能耗','kWh/km',0],
-    ['cost','单位里程运维成本','元/km',0],['first','一次修复率','%',1]
-  ];
+  function comparisons(topic,roads){
+    const inventory=r=>r.inventory.reduce((a,b)=>a+b,0);
+    const total=(r,key)=>r.series.reduce((n,d)=>n+d[key],0);
+    const carbon=r=>total(r,'energy')*.52/1000;
+    const rank=(title,unit,precision,read,note,snapshot=false)=>({
+      ...bars(title,roads.map(r=>[r.ref,read(r)]),unit,precision),note,snapshot,percent:unit==='%'
+    });
+    const parts=(title,unit,names,read,note)=>({kind:'parts',title,unit,names,note,snapshot:true,
+      rows:roads.map(r=>[r.ref,read(r)])});
+    const trend=(title,unit,precision,read,note)=>({kind:'spark',title,unit,precision,note,
+      labels:roads[0].series.map(d=>d.date),rows:roads.map(r=>[r.ref,r.series.map(read)])});
+    switch(topic){
+      case 'device': return [
+        rank('设备在线率','%',1,r=>100*(1-r.offline/inventory(r)),'在线设备含正常和在线告警设备。',true),
+        parts('故障设备构成','台',['在线告警','离线'],r=>[r.alarm||0,r.offline],'按设备编号去重，右侧为故障设备总数。'),
+        rank('百公里故障设备','台',1,r=>100*((r.alarm||0)+r.offline)/r.km,'故障设备数 ÷ 管理里程 × 100。',true),
+        trend('每日新增告警','起',0,d=>d.newCount,'按日统计新增告警，右侧显示末日值。')
+      ];
+      case 'asset': return [
+        rank('纳管资产','台',0,inventory,'线路台账中各专业设备数量之和。',true),
+        rank('每公里设备','台/km',1,r=>inventory(r)/r.km,'纳管设备数 ÷ 管理里程。',true),
+        parts('监控与通信资产','台',['监控','通信'],r=>[r.inventory[M.categories.indexOf('monitor')],r.inventory[M.categories.indexOf('comm')]],'分别统计监控与通信资产，右侧为两类合计。'),
+        rank('隧道机电占比','%',1,r=>100*r.inventory[M.categories.indexOf('tunnel')]/inventory(r),'隧道机电设备数 ÷ 线路纳管设备数。',true)
+      ];
+      case 'work': return [
+        trend('每日完成工单','项',0,d=>d.work,'按日汇总完成维修的工单，右侧显示末日值。'),
+        parts('在办工单','项',['待派','处理','验收'],r=>r.queue,'按当前工单阶段统计，右侧为三类合计。'),
+        rank('平均修复时长','h',1,r=>r.repair,'周期内维修总工时 ÷ 完成工单数。'),
+        rank('巡检完成率','%',1,r=>100*(1-total(r,'missed')/total(r,'scheduled')),'已完成巡检数 ÷ 计划巡检数。')
+      ];
+      case 'energy': return [
+        trend('每日用电','万 kWh',2,d=>d.energy/10000,'按日汇总用电量，右侧显示末日值。'),
+        rank('单位里程能耗','kWh/km',0,r=>r.energy,'周期内用电总量 ÷ 管理里程。'),
+        rank('单日用电峰值','万 kWh',2,r=>Math.max(...r.series.map(d=>d.energy))/10000,'所选周期中用电量最高一天的用电量。'),
+        rank('用电折算碳排放','tCO₂',1,carbon,'周期用电量按样例因子 0.52 kgCO₂/kWh 折算为吨。')
+      ];
+      case 'safety': return [
+        rank('未闭环重大告警','起',0,r=>M.incidents.filter(e=>e.ref===r.ref).length,'按线路统计尚未闭环的重大告警样例。',true),
+        rank('新增告警总数','起',0,r=>total(r,'newCount'),'所选周期内新增告警合计。'),
+        trend('每日闭环告警','起',0,d=>d.closed,'按日汇总闭环告警，右侧显示末日值。'),
+        rank('未完成巡检','项',0,r=>total(r,'missed'),'所选周期内应巡未完成的任务数。')
+      ];
+      case 'service': return [
+        rank('在线服务设备','台',0,r=>inventory(r)-r.offline,'纳管设备数减去离线设备数。',true),
+        trend('每日服务中断','h',1,d=>d.outage,'按日汇总服务中断小时数，右侧显示末日值。'),
+        rank('一次修复率','%',1,r=>r.first,'一次修复工单数 ÷ 完成维修的工单数。'),
+        rank('服务中断天数','天',0,r=>r.series.filter(d=>d.outage>0).length,'所选周期内发生过服务中断的日期数。')
+      ];
+      case 'cost': return [
+        rank('运维费用总额','万元',2,r=>total(r,'cost')/10000,'所选周期内运维费用合计。'),
+        trend('每日运维费用','万元',2,d=>d.cost/10000,'按日汇总运维费用，右侧显示末日值。'),
+        rank('单位里程运维成本','元/km',0,r=>r.cost,'周期内运维费用 ÷ 管理里程。'),
+        rank('单台设备运维成本','元/台',2,r=>total(r,'cost')/inventory(r),'周期内运维费用 ÷ 期末纳管设备数。')
+      ];
+    }
+  }
   const fmt=(n,p=0)=>Number(n).toLocaleString('zh-CN',{minimumFractionDigits:p,maximumFractionDigits:p});
   const colors=['#46e0e6','#67b5f6','#9aa9fb'];
   const legend=(labels,cols)=>labels.map((s,i)=>`<span><i style="--ink:${cols[i]}"></i>${s}</span>`).join('');
@@ -73,6 +125,21 @@
   }
   function content(chart) {
     const {kind,rows,unit,precision}=chart;
+    if(kind==='parts'){
+      const inks=chart.names[0]==='在线告警'?['#ffc075','#90a5cb']:palette;
+      const max=Math.max(1,...rows.map(([,v])=>v.reduce((a,b)=>a+b,0)));
+      return `<div class="rg-parts-key">${legend(chart.names,inks)}</div><div class="rg-bars">${rows.map(([id,values])=>{
+        const summary=values.map((v,i)=>chart.names[i]+' '+fmt(v)+' '+unit).join(' · ');
+        return `<div class="rg-bar-row" title="${summary}"><span>${id}</span><i class="rg-stack">${values.map((v,i)=>`<em style="width:${100*v/max}%;background:${inks[i]}"></em>`).join('')}</i><b>${fmt(values.reduce((a,b)=>a+b,0))}</b></div>`;
+      }).join('')}</div>`;
+    }
+    if(kind==='spark'){
+      const all=rows.flatMap(([,v])=>v),min=Math.min(...all),max=Math.max(...all);
+      return `<div class="rg-bars">${rows.map(([id,values],j)=>{
+        const points=values.map((v,i)=>`${100*i/(values.length-1)},${max===min?8:14-12*(v-min)/(max-min)}`).join(' ');
+        return `<div class="rg-bar-row" title="${id} · ${chart.labels.at(-1)} · ${fmt(values.at(-1),precision)} ${unit}"><span>${id}</span><svg class="rg-spark" viewBox="0 0 100 16" preserveAspectRatio="none" aria-hidden="true"><polyline points="${points}" fill="none" stroke="${colors[j]}" stroke-width="1.7" vector-effect="non-scaling-stroke"/></svg><b>${fmt(values.at(-1),precision)}</b></div>`;
+      }).join('')}</div>`;
+    }
     if(kind==='line'||kind==='columns'){
       const inks=kind==='columns'&&chart.names.length>1?['#ffc06c','#66c3f4']:[palette[0]];
       return `<div class="rg-series"><div class="rg-chart-key">${legend(chart.names,inks)}${chart.target?`<span>┄ 目标 ${chart.target}%</span>`:''}</div><div class="rg-plot"></div></div>`;
@@ -84,8 +151,8 @@
       return `<div class="rg-mix"><div class="rg-donut" style="--ring:conic-gradient(${stops.join(',')})"><div><strong>${fmt(total)}</strong><small>台</small></div></div><div class="rg-mix-key">${rows.map(([name,n],i)=>`<div title="${name} · ${fmt(n)} 台"><i style="--ink:${palette[i]}"></i><span>${name}</span><b>${fmt(100*n/total,1)}%</b></div>`).join('')}</div></div>`;
     }
     if(kind==='bars'){
-      const max=Math.max(1,...rows.map(row=>row[1]));
-      return `<div class="rg-bars">${rows.map(([name,n],i)=>`<div class="rg-bar-row"><span>${name}</span><i><em style="width:${n/max*95}%;--ink:${colors[i%3]}"></em></i><b>${fmt(n,precision)}</b></div>`).join('')}</div>`;
+      const max=chart.percent?100:Math.max(1,...rows.map(row=>row[1]));
+      return `<div class="rg-bars">${rows.map(([name,n],i)=>`<div class="rg-bar-row"><span>${name}</span><i><em style="width:${100*n/max}%;--ink:${colors[i%3]}"></em></i><b>${fmt(n,precision)}</b></div>`).join('')}</div>`;
     }
     if(kind==='stages')return `<div class="rg-stages">${rows.map(([name,n])=>`<div><span>${name}</span><b>${fmt(n)}</b></div>`).join('')}</div>`;
     if(kind==='progress')return `<div class="rg-progress"><strong>${fmt(chart.value,1)}<small>%</small></strong><div class="rg-track"><i style="width:${chart.value}%;--ink:${chart.target?palette[0]:'#edb45e'}"></i>${chart.target?`<em style="left:${chart.target}%"></em>`:''}</div>${chart.target?`<small>目标 ${chart.target}%</small>`:''}</div>`;
@@ -134,6 +201,8 @@
     el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" style="font-size:${f}px" aria-label="${c.title}">${drawing}</svg>`;
   }
   function tableRows(c){
+    if(c.kind==='spark')return c.labels.map((day,i)=>[day,c.rows.map(([id,values])=>id+' '+fmt(values[i],c.precision)+' '+c.unit).join('　')]);
+    if(c.kind==='parts')return c.rows.map(([id,values])=>[id,c.names.map((name,i)=>name+' '+fmt(values[i])+' '+c.unit).join('　')]);
     if(c.rows)return c.rows.map(([label,n])=>[label,`${fmt(n,c.precision)} ${c.unit}`]);
     if(c.values)return c.labels.map((s,i)=>[s,c.values.map((row,j)=>`${c.names[j]} ${fmt(row[i],c.precision)} ${c.unit}`).join('　')]);
     return [[c.title,`${fmt(c.value,c.precision)} ${c.unit}`],...(c.target?[['目标',c.target+'%']]:[])];

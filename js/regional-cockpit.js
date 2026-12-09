@@ -10,9 +10,9 @@
     el.innerHTML=`<main class="rg-cockpit" data-boards="on" data-mobile="left" aria-label="集团高速机电运维综合驾驶舱">
       <div class="rg-map" aria-label="浙江高速公路交互地图"></div>
       <div class="rg-layout">
-        <header class="rg-summary rg-glass"><div class="rg-brand"><h2>集团路网总览</h2><span>演示数据</span></div><div class="rg-kpis"></div>
-          <select class="rg-period" aria-label="统计周期">${periods.map(n=>`<option value="${n}" ${n===30?'selected':''}>近 ${n} 天</option>`).join('')}</select></header>
-        <nav class="rg-topics rg-glass" aria-label="七类监管">${C.topics.map(([key,label,icon])=>`<button type="button" data-topic="${key}" aria-pressed="${key===topic}">${U.icon(icon,17)}${label}</button>`).join('')}</nav>
+        <header class="rg-summary rg-glass" aria-label="路网关键指标"><div class="rg-kpis"></div></header>
+        <nav class="rg-topics rg-glass" aria-label="七类监管"><div class="rg-topic-options">${C.topics.map(([key,label,icon])=>`<button type="button" data-topic="${key}" aria-pressed="${key===topic}">${U.icon(icon,17)}${label}</button>`).join('')}</div>
+          <select class="rg-period" aria-label="统计周期">${periods.map(n=>`<option value="${n}" ${n===30?'selected':''}>近 ${n} 天</option>`).join('')}</select></nav>
         <aside class="rg-rail rg-left" aria-label="监管指标"></aside>
         <section class="rg-map-window" aria-label="路网视野"><div class="rg-map-head"><div class="rg-scope rg-glass">${U.icon('road',15)}<select aria-label="按线路筛选指标"><option value="">浙江路网 · 全网</option></select><a class="rg-enter" hidden>进入孪生 ›</a></div>
           <button type="button" class="rg-layer rg-glass" data-action="layer" aria-label="切换街道底图" aria-pressed="false" title="切换底图">${U.icon('map',14)} <span>地形</span></button></div>
@@ -21,9 +21,9 @@
         </section>
         <aside class="rg-rail rg-right" aria-label="重点关注"></aside>
         <nav class="rg-mobile-nav rg-glass" aria-label="看板切换"><button data-panel="left" aria-pressed="true">监管指标</button><button data-panel="right" aria-pressed="false">重点关注</button><button data-panel="compare" aria-pressed="false">跨线路对标</button></nav>
-        <section class="rg-compare rg-glass" aria-label="跨线路对标"><header><h3>跨线路对标</h3><span class="rg-range"></span><button data-action="compare">选择线路 ${U.icon('opt',13)}</button><button data-action="source">指标来源 ›</button></header><div class="rg-peers"></div></section>
+        <section class="rg-compare rg-glass" aria-labelledby="rg-compare-title"><header><h3 id="rg-compare-title"></h3><button data-action="compare">选择线路 ${U.icon('opt',13)}</button><button data-action="source">指标来源 ›</button></header><div class="rg-peers"></div></section>
       </div>
-      <footer class="rg-foot"><a href="${demoHref}">集团运维演示图 ›</a><span>路线 © <a href="${sourceUrl}" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">地形</a></span></footer>
+      <footer class="rg-foot"><span>路线 © <a href="${sourceUrl}" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">地形</a></span></footer>
     </main>`;
     const root=el.firstElementChild;
     function updateLayout(){
@@ -56,7 +56,7 @@
         ['online','设备在线率',C.fmt(data.rate,1),'%'],['faults','故障设备',assetStats?C.fmt(data.fault):'…','台']];
       const captions=[data.active.length+' 条管辖线路',M.categories.length+' 个设备专业','离线 '+C.fmt(data.offline)+' 台',assetStats?'在线告警 '+C.fmt(data.alarm)+' · 离线 '+C.fmt(data.offline):'正在汇总'];
       const icons=['road','db','net','bell'];
-      statsPane.innerHTML=kpis.map(([key,name,val,unit],i)=>`<button type="button" data-action="${key}"><i>${U.icon(icons[i],16)}</i><span>${name}</span><strong>${val}<small>${unit}</small></strong><em>${captions[i]}</em></button>`).join('');
+      statsPane.innerHTML=kpis.map(([key,name,val,unit],i)=>`<button type="button" data-action="${key}" title="${captions[i]}"><i>${U.icon(icons[i],18)}</i><span>${name}</span><strong>${val}<small>${unit}</small></strong></button>`).join('');
       function card(key){
         const c=list[key], tag=c.kind==='bars'||c.kind==='columns'&&c.unit==='h'?c.unit:'';
         return `<article class="rg-card rg-glass" data-chart="${key}"><h3><button type="button" data-detail="${key}" title="查看${c.title}指标来源">${C.heading(c.title,tag)}<i>›</i></button></h3>${C.content(c)}</article>`;
@@ -65,11 +65,12 @@
       left.innerHTML=keys.slice(0,4).map(card).join('');
       right.innerHTML=keys.slice(4).map(card).join('');
       root.querySelectorAll('[data-topic]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.topic===topic)));
-      $('.rg-range').textContent=`近 ${days} 天 · 同口径`;
-      peers.innerHTML=C.comparisons.map(([key,title,unit,digits])=>{
-        const c=C.bars(title,compare.map(id=>[id,byRef[id][key]]),unit,digits);
-        list['peer-'+key]=c;
-        return `<article class="rg-peer" data-chart="peer-${key}"><h4><button type="button" data-detail="peer-${key}">${C.heading(title,unit)}</button></h4>${C.content(c)}</article>`;
+      const topicName=C.topics.find(([key])=>key===topic)[1];
+      $('#rg-compare-title').textContent=topicName+' · 线路对标';
+      peers.innerHTML=C.comparisons(topic,compare.map(id=>byRef[id])).map((c,i)=>{
+        const key='peer-'+topic+'-'+i;
+        list[key]=c;
+        return `<article class="rg-peer" data-chart="${key}"><h4><button type="button" data-detail="${key}">${C.heading(c.title,c.unit)}</button></h4>${C.content(c)}</article>`;
       }).join('');
       resize.disconnect();plotState.clear();
       root.querySelectorAll('.rg-plot').forEach(node=>{
@@ -82,20 +83,18 @@
     function detail(key){
       const c=charts[key];if(!c)return;
       const benchmark=key.startsWith('peer-');
-      const snapshot=['mix','assets','age','ageCounts','offline','orders','critical','coverage'].includes(key);
-      const source=key==='mix'||key==='assets'||key==='offline'||key==='coverage'?'按统一设备编号汇总的逐设备演示台账与本标签页状态快照':'集团监管演示样本';
+      const snapshot=c.snapshot||['mix','assets','age','ageCounts','offline','orders','critical','coverage'].includes(key);
+      const fromLedger=['mix','assets','offline','coverage'].includes(key)||
+        (benchmark && snapshot && ['device','asset','service'].includes(topic));
+      const source=fromLedger?'按统一设备编号汇总的逐设备演示台账与本标签页状态快照':'集团监管演示样本';
       const explanation={
-        'peer-energy':'周期内用电量合计 ÷ 演示管理里程。',
-        'peer-cost':'周期内运维费用合计 ÷ 演示管理里程。',
-        'peer-repair':'已完成维修累计耗时 ÷ 完成工单数。',
-        'peer-first':'一次修复工单数 ÷ 完成工单数。',
         carbon:'演示用电量 × 0.52 kgCO₂/kWh；该系数仅用于演示。',
         inspection:'周期内已完成巡检数 ÷ 计划巡检数。',
         online:'按日期取设备在线率样本，各时段显示期末值。',
         alarms:'各时段的新增与闭环分别汇总。',outage:'各时段的服务中断小时数合计。'
       };
       U.openDrawer(c.title,`<div class="rg-drawer"><dl>${rowsHtml([['统计范围',benchmark?compare.join('、'):scopeName()],['统计周期',snapshot?'期末快照':periodName()],['上报时间',DB.fmtTime(DB.NOW)],['数据来源',source]])}</dl>
-        ${explanation[key]?`<p>${explanation[key]}</p>`:''}<h3>指标明细</h3><dl>${rowsHtml(C.tableRows(c))}</dl></div>`);
+        ${c.note||explanation[key]?`<p>${c.note||explanation[key]}</p>`:''}<h3>指标明细</h3><dl>${rowsHtml(C.tableRows(c))}</dl></div>`);
     }
     function choosePeers(){
       const body=U.openDrawer('选择对标线路',`<div class="rg-drawer"><p>选择 2 至 3 条高速，以相同周期比较。</p>
