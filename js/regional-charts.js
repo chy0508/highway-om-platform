@@ -123,6 +123,63 @@
     };
     return {list,byRef};
   }
+  function headlines(topic,r,charts){
+    const sum=values=>values.reduce((total,n)=>total+n,0);
+    const roadRows=read=>r.active.map(road=>[road.ref,read(road)]);
+    const dayRows=read=>r.daily.map(day=>[day.label,read(day)]);
+    const total=key=>sum(r.daily.map(day=>day[key]));
+    const perRoadTotal=(road,key)=>sum(road.series.map(day=>day[key]));
+    const count=road=>sum(road.inventory);
+    const card=(title,unit,value,rows,options={})=>({
+      title,unit,value,rows,precision:0,caption:'各线路对比',...options
+    });
+    const daily=(title,unit,key,scale=1,precision=0)=>card(title,unit,total(key)*scale,
+      dayRows(day=>day[key]*scale),{trend:true,precision,caption:`近 ${r.days} 天累计`});
+    const assets=()=>card('纳管设备','台',r.count,charts.mix.rows,{action:'mix',snapshot:true,caption:'按设备专业'});
+    const energy=total('energy'),cost=total('cost'),jobs=total('work');
+    switch(topic){
+      case 'device': return [
+        assets(),
+        card('设备在线率','%',r.rate,dayRows(d=>d.online),{action:'online',trend:true,precision:1,caption:'期末在线率'}),
+        card('故障设备','台',r.fault,[['在线告警',r.alarm],['离线',r.offline]],{action:'faults',snapshot:true,caption:'在线告警与离线'}),
+        daily('新增设备告警','起','newCount')
+      ];
+      case 'asset': return [
+        card('管辖里程','km',r.km,roadRows(road=>road.km),{action:'routes',snapshot:true,caption:r.active.length+' 条管辖线路'}),
+        {...assets(),title:'在册设备资产'},
+        card('每公里设备','台/km',r.count/r.km,roadRows(road=>count(road)/road.km),{snapshot:true,precision:1,note:'纳管设备数 ÷ 管辖里程。'}),
+        card('超期服役占比','%',charts.age.value,charts.ageCounts.rows,{snapshot:true,precision:1,rowUnit:'台',rowPrecision:0,caption:'按服役状态',note:'超期设备数 ÷ 在册设备数。'})
+      ];
+      case 'work': return [
+        daily('完成维修工单','项','work'),
+        card('在办工单','项',sum(r.queue),charts.orders.rows,{snapshot:true,caption:'待派单 · 处理中 · 待验收'}),
+        card('平均修复时长','h',total('repairHours')/jobs,roadRows(road=>road.repair),{precision:1,note:'维修总工时 ÷ 完成维修工单数。'}),
+        card('巡检完成率','%',charts.inspection.value,dayRows(d=>100*(1-d.missed/d.scheduled)),{trend:true,precision:1,caption:'计划 '+fmt(r.planned)+' 项',note:'周期内完成巡检数 ÷ 计划巡检数。'})
+      ];
+      case 'energy': return [
+        daily('累计用电量','万 kWh','energy',.0001,2),
+        card('单位里程能耗','kWh/km',energy/r.km,roadRows(road=>road.energy),{precision:1,note:'周期用电量 ÷ 管辖里程。'}),
+        card('日均用电量','万 kWh',charts.energyMean.value/10000,dayRows(d=>d.energy/10000),{trend:true,precision:2,caption:'逐日用电',note:'周期用电量 ÷ 统计天数。'}),
+        card('折算碳排放','tCO₂',charts.carbon.value,dayRows(d=>d.energy*.52/1000),{trend:true,precision:1,caption:'用电折算',note:charts.carbon.note})
+      ];
+      case 'safety': return [
+        card('未闭环重大告警','起',r.alerts.length,roadRows(road=>r.alerts.filter(a=>a.ref===road.ref).length),{snapshot:true,caption:'当前待闭环'}),
+        daily('新增告警','起','newCount'),daily('已闭环告警','起','closed'),daily('未完成巡检','项','missed')
+      ];
+      case 'service': return [
+        card('在线服务设备','台',charts.coverage.value,roadRows(road=>count(road)-road.offline),{snapshot:true,caption:'当前在线设备'}),
+        daily('服务中断时长','h','outage',1,1),
+        card('服务中断天数','天',r.daily.filter(d=>d.outage>0).length,roadRows(road=>road.series.filter(d=>d.outage>0).length),{note:'所选范围内有服务中断的日期数，同一天按一次计。'}),
+        card('一次修复率','%',sum(r.active.map(road=>Math.round(perRoadTotal(road,'work')*road.first/100)))*100/jobs,roadRows(road=>road.first),{precision:1,note:'一次修复工单数 ÷ 完成维修工单数。'})
+      ];
+      case 'cost': return [
+        daily('运维总费用','万元','cost',.0001,2),
+        card('单位里程成本','元/km',cost/r.km,roadRows(road=>road.cost),{precision:1,note:'周期运维费用 ÷ 管辖里程。'}),
+        card('单台设备成本','元/台',cost/r.count,roadRows(road=>perRoadTotal(road,'cost')/count(road)),{precision:2,note:'周期运维费用 ÷ 期末纳管设备数。'}),
+        card('日均运维费用','万元',cost/r.days/10000,dayRows(d=>d.cost/10000),{trend:true,precision:2,caption:'逐日运维费用',note:'周期运维费用 ÷ 统计天数。'})
+      ];
+    }
+  }
   function content(chart) {
     const {kind,rows,unit,precision}=chart;
     if(kind==='parts'){
@@ -213,9 +270,9 @@
   function tableRows(c){
     if(c.kind==='spark')return c.labels.map((day,i)=>[day,c.rows.map(([id,values])=>id+' '+fmt(values[i],c.precision)+' '+c.unit).join('　')]);
     if(c.kind==='parts')return c.rows.map(([id,values])=>[id,c.names.map((name,i)=>name+' '+fmt(values[i])+' '+c.unit).join('　')]);
-    if(c.rows)return c.rows.map(([label,n])=>[label,`${fmt(n,c.precision)} ${c.unit}`]);
+    if(c.rows)return c.rows.map(([label,n])=>[label,`${fmt(n,c.rowPrecision??c.precision)} ${c.rowUnit??c.unit}`]);
     if(c.values)return c.labels.map((s,i)=>[s,c.values.map((row,j)=>`${c.names[j]} ${fmt(row[i],c.precision)} ${c.unit}`).join('　')]);
     return [[c.title,`${fmt(c.value,c.precision)} ${c.unit}`],...(c.target?[['目标',c.target+'%']]:[])];
   }
-  window.RegionalCharts={topics,layouts,comparisons,fmt,heading,catalog,content,plot,tableRows,bars};
+  window.RegionalCharts={topics,layouts,comparisons,headlines,fmt,heading,catalog,content,plot,tableRows,bars};
 })();

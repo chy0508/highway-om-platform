@@ -4,20 +4,22 @@
   const demoHref=U.moduleHref('dashboard',{scope:'demo'});
   const sourceUrl='https://www.openstreetmap.org/copyright';
   const periods=[7,30];
-  function kpiGraphics(report){
-    const miles=report.active.map(r=>r.km), longest=Math.max(...miles);
-    const routeBars=miles.map((km,i)=>`<i style="width:${100*km/longest}%;--ink:${PublicRoadMap.inks[report.active[i].ref]}"></i>`).join('');
-    const highest=Math.max(...report.inventory);
-    const columns=report.inventory.map(n=>`<i style="height:${100*n/highest}%"></i>`).join('');
-    const rates=report.daily.map(d=>d.online),lo=Math.min(...rates),range=Math.max(...rates)-lo||1;
-    const points=rates.map((n,i)=>`${100*i/(rates.length-1)},${23-18*(n-lo)/range}`).join(' ');
-    const alarmShare=report.fault?100*report.alarm/report.fault:0;
-    return [
-      `<span class="rg-mini-roads" title="各线路管辖里程">${routeBars}</span>`,
-      `<span class="rg-mini-columns" title="六大设备专业数量分布">${columns}</span>`,
-      `<svg class="rg-mini-trend" viewBox="0 0 100 28" preserveAspectRatio="none" role="img" aria-label="近 ${report.days} 天在线率走势"><polygon points="0,28 ${points} 100,28"/><polyline points="${points}"/></svg>`,
-      `<span class="rg-mini-fault" title="故障设备中的在线告警及离线占比" style="--alarm-share:${alarmShare}%"></span>`
-    ];
+  function kpiGraphic(metric){
+    const values=metric.rows.map(([,value])=>value);
+    const highest=Math.max(1,...values);
+    if(metric.trend){
+      const low=Math.min(...values),range=Math.max(...values)-low;
+      const points=values.map((v,i)=>`${100*i/Math.max(1,values.length-1)},${range?23-18*(v-low)/range:14}`).join(' ');
+      return `<svg class="rg-mini-trend" viewBox="0 0 100 28" preserveAspectRatio="none"><polygon points="0,28 ${points} 100,28"/><polyline points="${points}"/></svg>`;
+    }
+    if(metric.action==='routes'){
+      const bars=metric.rows.map(([ref,v])=>`<i style="width:${100*v/highest}%;--ink:${PublicRoadMap.inks[ref]}"></i>`);
+      return `<span class="rg-mini-roads">${bars.join('')}</span>`;
+    }
+    if(metric.action==='faults'){
+      return metric.value?`<span class="rg-mini-fault" style="--alarm-share:${100*values[0]/metric.value}%"></span>`:'';
+    }
+    return `<span class="rg-mini-columns">${values.map(v=>`<i style="height:${100*v/highest}%"></i>`).join('')}</span>`;
   }
   function render(el) {
     let topic='device', chartGroup=0, days=30, ref='', streets=false, compare=['G60','G25','G15'];
@@ -25,9 +27,9 @@
     el.innerHTML=`<main class="rg-cockpit" data-boards="on" data-mobile="left" aria-label="集团高速机电运维综合驾驶舱">
       <div class="rg-map" aria-label="浙江高速公路交互地图"></div>
       <div class="rg-layout">
-        <header class="rg-summary rg-glass" aria-label="路网关键指标"><div class="rg-kpis"></div></header>
         <nav class="rg-topics rg-glass" aria-label="七类监管"><div class="rg-topic-options">${C.topics.map(([key,label,icon])=>`<button type="button" data-topic="${key}" aria-pressed="${key===topic}">${U.icon(icon,17)}${label}</button>`).join('')}</div>
           <select class="rg-period" aria-label="统计周期">${periods.map(n=>`<option value="${n}" ${n===30?'selected':''}>近 ${n} 天</option>`).join('')}</select></nav>
+        <header class="rg-summary rg-glass" aria-label="路网关键指标"><div class="rg-kpis"></div></header>
         <aside class="rg-rail rg-left" aria-label="设备状态与线路分布">
           <section class="rg-fleet rg-glass"><header class="rg-pane-heading"><h3>设备状态</h3><span class="rg-area-name"></span></header><div class="rg-health"></div></section>
           <section class="rg-routes rg-glass"><header class="rg-pane-heading"><h3>线路故障分布</h3><span class="rg-risk-key"><i></i>告警<i></i>离线</span></header><div class="rg-route-list"></div></section>
@@ -85,12 +87,15 @@
       data=M.report(days,ref,assetStats);
       const {list,byRef}=C.catalog(data);
       charts=list;
-      const kpis=[['routes','管辖里程',C.fmt(data.km),'km'],['mix','纳管设备',C.fmt(data.count),'台'],
-        ['online','设备在线率',C.fmt(data.rate,1),'%'],['faults','故障设备',assetStats?C.fmt(data.fault):'…','台']];
-      const captions=[data.active.length+' 条管辖线路',M.categories.length+' 个设备专业','离线 '+C.fmt(data.offline)+' 台',assetStats?'在线告警 '+C.fmt(data.alarm)+' · 离线 '+C.fmt(data.offline):'正在汇总'];
-      const icons=['road','db','net','bell'];
-      const graphics=kpiGraphics(data);
-      statsPane.innerHTML=kpis.map(([key,name,val,unit],i)=>`<button type="button" data-action="${key}" title="${captions[i]}"><span class="rg-kpi-name">${U.icon(icons[i],16)}${name}</span><strong>${val}<small>${unit}</small></strong><span class="rg-mini" aria-hidden="true">${key==='faults'&&(!assetStats||!data.fault)?'':graphics[i]}</span><em>${captions[i]}</em></button>`).join('');
+      const [ ,topicName,icon]=C.topics.find(([id])=>id===topic);
+      $('.rg-summary').setAttribute('aria-label',topicName+'关键指标');
+      statsPane.innerHTML=C.headlines(topic,data,list).map((metric,i)=>{
+        const key='kpi-'+topic+'-'+i;
+        list[key]=metric;
+        const pending=metric.action==='faults'&&!assetStats;
+        const target=metric.action?`data-action="${metric.action}"`:`data-detail="${key}"`;
+        return `<button type="button" ${target} title="${metric.title} · ${metric.caption}"><span class="rg-kpi-name">${U.icon(icon,16)}${metric.title}</span><strong>${pending?'…':C.fmt(metric.value,metric.precision)}<small>${metric.unit}</small></strong><span class="rg-mini" aria-hidden="true">${pending?'':kpiGraphic(metric)}</span><em>${metric.caption}</em></button>`;
+      }).join('');
       drawNetwork();
       function card(key){
         const c=list[key], tag=c.kind==='bars'||c.kind==='columns'&&c.unit==='h'?c.unit:'';
@@ -100,7 +105,6 @@
       $('.rg-analysis-group').innerHTML=groups.map(([label],i)=>`<option value="${i}" ${i===chartGroup?'selected':''}>${label}</option>`).join('');
       analysis.innerHTML=groups[chartGroup].slice(1).map(card).join('');
       root.querySelectorAll('[data-topic]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.topic===topic)));
-      const topicName=C.topics.find(([key])=>key===topic)[1];
       $('.rg-topic-name').textContent=topicName;
       $('#rg-compare-title').textContent=topicName+' · 线路对标';
       peers.innerHTML=C.comparisons(topic,compare.map(id=>byRef[id])).map((c,i)=>{
@@ -129,7 +133,8 @@
         online:'按日期取设备在线率样本，各时段显示期末值。',
         alarms:'各时段的新增与闭环分别汇总。',outage:'各时段的服务中断小时数合计。'
       };
-      U.openDrawer(c.title,`<div class="rg-drawer"><dl>${rowsHtml([['统计范围',benchmark?compare.join('、'):scopeName()],['统计周期',snapshot?'期末快照':periodName()],['上报时间',DB.fmtTime(DB.NOW)],['数据来源',source]])}</dl>
+      const headline=key.startsWith('kpi-')?[[c.title,C.fmt(c.value,c.precision)+' '+c.unit]]:[];
+      U.openDrawer(c.title,`<div class="rg-drawer"><dl>${rowsHtml([...headline,['统计范围',benchmark?compare.join('、'):scopeName()],['统计周期',snapshot?'期末快照':periodName()],['上报时间',DB.fmtTime(DB.NOW)],['数据来源',source]])}</dl>
         ${c.note||explanation[key]?`<p>${c.note||explanation[key]}</p>`:''}<h3>指标明细</h3><dl>${rowsHtml(C.tableRows(c))}</dl></div>`);
     }
     function choosePeers(){
@@ -142,7 +147,8 @@
       apply.onclick=()=>{compare=selection();draw();U.closeDrawer();};
     }
     function routeList(){
-      const body=U.openDrawer('浙江高速路网',`<div class="rg-drawer"><p>选择线路进入数字孪生一张图。管理里程为原型演示值。</p>${roads.map(r=>`<button class="rg-choose btn" data-ref="${r.ref}">${r.ref}　${r.name}</button>`).join('')}<a class="btn" href="${demoHref}">进入集团运维演示图 ›</a></div>`);
+      const scoped=ref?roads.filter(r=>r.ref===ref):roads;
+      const body=U.openDrawer('浙江高速路网',`<div class="rg-drawer"><p>选择线路进入数字孪生一张图。管理里程为原型演示值。</p>${scoped.map(r=>`<button class="rg-choose btn" data-ref="${r.ref}">${r.ref}　${r.name}</button>`).join('')}<a class="btn" href="${demoHref}">进入集团运维演示图 ›</a></div>`);
       body.querySelectorAll('[data-ref]').forEach(b=>b.onclick=()=>{U.closeDrawer();location.hash=CorridorAssets.href(b.dataset.ref);});
     }
     function source(){
@@ -170,9 +176,14 @@
       onSelect(id){scopeSelect.value=id;const link=$('.rg-enter');link.hidden=!id;if(id)link.href=CorridorAssets.href(id);if(ref===id)return;ref=id;draw();},
       onError(){scopeSelect.disabled=true;$('.rg-map-head').insertAdjacentHTML('beforeend','<button type="button" data-action="reload" class="rg-glass">重载线路</button>');}
     });
+    function browseScope(filter){
+      if(!explorer)return;
+      if(ref)map.select(ref);else map.reset();
+      explorer.setFilter(filter);explorer.browse();
+    }
     const actions={
-      routes:routeList,browse:()=>explorer?.browse(),back:()=>explorer?.back(),mix:()=>{explorer?.setFilter('all');explorer?.browse();},
-      faults:()=>{explorer?.setFilter('fault');explorer?.browse();},online:()=>detail('online'),
+      routes:routeList,browse:()=>explorer?.browse(),back:()=>explorer?.back(),mix:()=>browseScope('all'),
+      faults:()=>browseScope('fault'),online:()=>detail('online'),
       compare:choosePeers,source,home:map.reset,in:()=>map.scale(1.25),out:()=>map.scale(.8),reload:U.render,
       layer:()=>{streets=!streets;map.setStreets(streets);const b=$('[data-action=layer]');b.setAttribute('aria-pressed',String(streets));b.setAttribute('aria-label',streets?'切换地形底图':'切换街道底图');b.querySelector('span').textContent=streets?'街道':'地形';}
     };
@@ -184,7 +195,7 @@
     root.onclick=e=>{
       const b=e.target.closest('button');if(!b)return;
       if(b.dataset.road){explorer.setFilter('fault');map.select(b.dataset.road);}
-      else if(b.dataset.health){if(ref)map.select(ref);else map.reset();explorer.setFilter(b.dataset.health);explorer.browse();}
+      else if(b.dataset.health)browseScope(b.dataset.health);
       else if(b.dataset.topic){
         topic=b.dataset.topic;chartGroup=0;draw();
         if(window.matchMedia('(max-width:820px)').matches && root.dataset.mobile==='left')showPanel('right');
