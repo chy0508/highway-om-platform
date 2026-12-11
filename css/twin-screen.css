@@ -476,6 +476,32 @@
   color-scheme: dark;
 }
 
+.gis-toolbar #gis-mode:has(.gis-picker) {overflow:visible;position:relative;z-index:3;}
+.gis-toolbar #gis-mode:only-child {grid-column:1/-1;}
+.gis-picker {position:relative;min-width:0;height:100%;}
+.gis-toolbar #gis-mode .gis-picker summary {height:100%;list-style:none;cursor:pointer;}
+.gis-picker summary::-webkit-details-marker {display:none;}
+.gis-picker summary i {font:normal .75em sans-serif;opacity:.8;}
+.gis-picker[open] {z-index:1;}
+.gis-picker[open] summary i {transform:rotate(180deg);}
+.gis-picker summary:focus-visible,.gis-object-list button:focus-visible {outline:2px solid #7cdaf3;outline-offset:-2px;}
+.gis-object-list {position:absolute;top:calc(100% + 4px);right:0;width:max-content;min-width:100%;max-width:min(18rem,85vw);max-height:min(17rem,45vh);overflow:auto;padding:4px;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 20px #08172835;}
+.gis-object-list button {display:block;width:100%;padding:8px 11px;border:0;border-radius:4px;text-align:left;font:inherit;color:inherit;background:transparent;cursor:pointer;}
+.gis-object-list button:hover,.gis-object-list button[aria-current=true] {background:#e2edff;color:#124b90;}
+.gis-screen-mode .gis-object-list {color:#d9e9fa;background:#0b2039;border-color:#385a7e;}
+.gis-screen-mode .gis-object-list button:hover,.gis-screen-mode .gis-object-list button[aria-current=true] {background:#1a4265;color:#b5f1ff;}
+.gis-route-context {position:absolute;z-index:4;right:var(--scene-inset,12px);bottom:var(--scene-inset,12px);display:flex;align-items:center;gap:7px;padding:5px 8px;border:1px solid #39576f;border-radius:5px;background:#0a1d32e8;color:#d9e8f4;font-size:12px;}
+.gis-route-context[hidden] {display:none;}
+.gis-route-context small {display:block;color:#9ab3c8;font-size:9px;}
+.gis-route-context a {color:inherit;}
+.gis-route-context canvas {position:static;width:65px;height:32px;flex:none;background:#102438;border-radius:4px;}
+@media (max-width:48rem) {
+  .twin-wrap:has(.room-view-tools:not([hidden])) .gis-route-context {bottom:auto;top:var(--scene-rail-top);}
+}
+@media (max-width:29rem) {
+  .gis-toolbar .gis-picker:nth-child(odd) .gis-object-list {left:0;right:auto;}
+}
+
 .gis-screen-mode #twin-box :is(button, select):focus-visible,
 .gis-screen-mode :is(.gis-stage-sidebar, .gis-stage-tools, .gis-scene-settings) :focus-visible {
   outline: 2px solid #8ee8ff;

@@ -280,47 +280,55 @@
     </aside>`;
   }
 
+  let closeSceneMenus;
   P.gis = {
     title: '数字孪生一张图', group: '数字孪生一张图',
-    destroy(){window.CorridorTwin.close();},
+    destroy(){closeSceneMenus?.abort();window.CorridorTwin.close();},
     render(el, params) {
-      if (params.corridor && RegionalMetrics.corridors.some(r=>r.ref===params.corridor)){
+      const corridor = RegionalMetrics.corridors.find(r => r.ref === params.corridor);
+      const routeParams = corridor ? {corridor:corridor.ref} : {};
+      if (corridor && params.asset){
         document.body.classList.add('gis-screen-mode');
         CorridorTwin.render(el,params);
         return;
       }
       const feature = params.view === 'node' && Twin.FEATURE_NODES.find(node => node.id === params.node);
       if (feature) {
-        P.gis.renderFeature(el, feature);
+        P.gis.renderFeature(el, feature, corridor);
         return;
       }
       const bridgeView = params.view !== 'workbench' && (['bridge', 'songlan'].includes(params.view) || params.scope);
-      const screen = params.display === 'screen' && !bridgeView;
+      const screen = (params.display === 'screen' || Boolean(corridor)) && !bridgeView;
       if (screen) document.body.classList.add('gis-screen-mode');
-      const modes = [['macro', 'map', '宏观路网'], ['road', 'road', '路段孪生'], ['tunnel', 'cube', '隧道孪生'], ['room', 'db', '机房孪生']];
+      const modes = [['macro', 'map', '路线全景'], ['road', 'road', '路段孪生'], ['tunnel', 'cube', '隧道孪生'], ['room', 'db', '机房孪生']];
+      const objects = {road:Twin.ROAD_SCENES, tunnel:D.TUNNELS, room:D.ROOMS};
       const detailTerrain = key => key === 'road' || key === 'tunnel';
       const fdev = params.focus ? D.byCode[params.focus] : null;
       const fpl = fdev ? (fdev.place || '') : '';
       const tunnel = fdev && (D.TUNNELS.find(t => fpl.includes(t.name)) || D.tunnelOf(fdev.km));
       const inferredMode = fdev?.cat === 'room' || /机房/.test(fpl) ? 'room' : !fdev || tunnel ? 'tunnel' : 'road';
-      const mode = modes.some(([key]) => key === params.mode) ? params.mode : params.mode === 'bim' ? 'tunnel' : inferredMode;
+      const mode = modes.some(([key]) => key === params.mode) ? params.mode : params.mode === 'bim' ? 'tunnel' : corridor && !fdev ? 'macro' : inferredMode;
+      const defaultScene = mode === 'tunnel' ? tunnel?.id || 'QL' : mode === 'room' ? D.ROOMS.find(r => fpl.includes(r.name))?.id || 'MR-01' : 'RS-QL';
+      let sceneKey = objects[mode]?.some(s=>s.id===params.scene) ? params.scene : defaultScene;
       const sceneSelect = '<select class="sel" id="gis-scene" aria-label="场景点位"></select>';
       const terrainToggle = '<button type="button" class="btn" id="gis-environment" role="switch" aria-label="地形环境"></button>';
-      const sceneFields = bridgeView ? sceneSelect + terrainToggle : mode === 'macro' ? terrainToggle :
-        detailTerrain(mode) ? `<div class="gis-detail-fields">${sceneSelect}${terrainToggle}</div>` : sceneSelect;
+      const sceneFields = bridgeView ? sceneSelect + terrainToggle : mode === 'room' ? '' : terrainToggle;
+      function modeControl([key,icon,label]){
+        if(key==='macro' || bridgeView)return `<button type="button" class="seg" data-m="${key}" aria-pressed="false">${U.icon(icon,13)} ${label}</button>`;
+        return `<details class="gis-picker" name="gis-object-pickers"><summary class="seg" data-m="${key}">${U.icon(icon,13)} ${label}<i aria-hidden="true">▾</i></summary>
+          <div class="gis-object-list" aria-label="${label}对象">${objects[key].map(obj=>`<button type="button" data-mode="${key}" data-object="${obj.id}">${U.esc(obj.name)}</button>`).join('')}</div></details>`;
+      }
       const sceneToolbar = `<div class="gis-toolbar${screen ? ' gis-scene-overlay' : ''}" role="group" aria-label="孪生场景工具栏">
-          <div class="btn-group" id="gis-mode">${modes.map(([key, icon, label]) =>
-            `<button type="button" class="seg" data-m="${key}" aria-pressed="false">${U.icon(icon, 13)} ${label}</button>`).join('')}</div>
+          <div class="btn-group" id="gis-mode">${modes.map(modeControl).join('')}</div>
           ${sceneFields}
         </div>`;
       const heading = screen ? '' : `<header class="gis-heading">
-        <div class="page-title">数字孪生一张图 · ${bridgeView ? '桥隧孪生' : params.mode === 'macro' ? '宏观路网' : '设备孪生'} ${U.demoBadge()}</div>
+        <div class="page-title">数字孪生一张图 · ${bridgeView ? '桥隧孪生' : mode === 'macro' ? '路线全景' : '设备孪生'} ${U.demoBadge()}</div>
         ${sceneToolbar}</header>`;
       if (bridgeView) {
         P.gis.renderBridge(el, params, heading);
         return;
       }
-      let sceneKey = params.scene || (mode === 'tunnel' ? tunnel?.id || 'QL' : mode === 'room' ? ((D.ROOMS.find(r => fpl.indexOf(r.name) >= 0) || {}).id || 'MR-01') : 'RS-QL');
       const startScene = sceneKey;
       const sceneFocus = () => sceneKey === startScene ? params.focus : undefined;
       let twin = null;
@@ -405,6 +413,7 @@
                 <div class="room-layer-summary" data-room-summary hidden></div>
               </nav>` : ''}
               <div class="twin-legend" id="twin-legend"></div>
+              <div class="gis-route-context" hidden></div>
               <div class="twin-tip"></div>
               <div class="twin-info" id="twin-info"></div>
               <div class="twin-loading" id="twin-loading"><span class="spin"></span>正在构建数字孪生场景…</div>
@@ -841,7 +850,7 @@
         info.classList.add('show');
       }
       function onSelect(sel) {
-        if (sel.kind === 'feature-node') { U.go('gis', {view:'node', node:sel.code, display:'screen'}); return; }
+        if (sel.kind === 'feature-node') { U.go('gis', {...routeParams,view:'node', node:sel.code, display:'screen'}); return; }
         if (sel.kind === 'tunnel') { drill('tunnel', sel.code); return; }
         if (sel.kind === 'roadsec') { drill('road', sel.code); return; }
         if (sel.kind === 'room') { drill('room', sel.code); return; }
@@ -855,7 +864,7 @@
         showInfo(sel);
       }
       function openScene(nextMode, nextScene) {
-        const sceneParams = { mode: nextMode };
+        const sceneParams = { ...routeParams, mode: nextMode };
         if (nextScene) sceneParams.scene = nextScene;
         if (screen) sceneParams.display = 'screen';
         if (nextMode === mode && detailTerrain(mode)) sceneParams.environment = terrain ? 'on' : 'off';
@@ -970,7 +979,7 @@
           .concat(ROAD.map(r => ({ m: 'road', key: r.id, name: r.name, sub: D.kmText(r.km), col: '#ffd24a' })))
           .concat(D.ROOMS.map(rm => ({ m: 'room', key: rm.id, name: rm.name, sub: D.kmText(rm.km), col: '#19e3ff' })));
         const features = mode === 'macro' ? `<div class="gis-feature-links" aria-label="重点节点三维近景">${Twin.FEATURE_NODES.map(node =>
-          `<a href="#/gis?view=node&amp;node=${node.id}&amp;display=screen" data-route-node="${node.id}">
+          `<a href="${U.esc(U.moduleHref('gis',{...routeParams,view:'node',node:node.id}))}" data-route-node="${node.id}">
             <span aria-hidden="true" style="color:${node.color}">${U.icon(node.icon, 15)}</span>
             <span><b>${node.name}</b><small>${node.type}近景 · ${D.kmText(node.km)}</small></span><span aria-hidden="true">›</span></a>`).join('')}</div>` : '';
         db.innerHTML = features + items.map(it => `
@@ -1102,11 +1111,9 @@
         }
       }
       function syncSceneSel() {
-        const sel = el.querySelector('#gis-scene');
-        if (!sel) return;
-        const opts = mode === 'tunnel' ? D.TUNNELS.map(t => [t.id, t.name]) : mode === 'room' ? D.ROOMS.map(r => [r.id, r.name]) : ROAD.map(r => [r.id, r.name]);
-        sel.innerHTML = opts.map(([v, n]) => `<option value="${v}" ${v === sceneKey ? 'selected' : ''}>${n}</option>`).join('');
-        sel.title = sel.selectedOptions[0]?.textContent || '';
+        for(const option of el.querySelectorAll('.gis-object-list button')){
+          option.setAttribute('aria-current',String(option.dataset.mode===mode && option.dataset.object===sceneKey));
+        }
       }
       function syncStatus() {
         const status = markerFilter || (terrain ? 'attention' : 'all');
@@ -1168,6 +1175,14 @@
             : mode === 'tunnel'
               ? '<div class="li"><span class="cd" style="background:#ffd28a"></span>照明分区</div><div class="li"><span class="cd" style="background:#4fd8f0"></span>风机与控制设备</div>'
               : '<div class="li"><span class="cd" style="background:#39ff8e"></span>情报板 / 车流</div><div class="li"><span class="cd" style="background:#ffc46b"></span>弧臂路灯 / 中央分隔带</div><div class="li"><span class="cd" style="background:#7fb0ff"></span>摄像机 / 气象检测</div>';
+        const currentObject = objects[mode]?.find(s=>s.id===sceneKey);
+        const context = [corridor && corridor.ref+' '+corridor.name+' · 示范场景',currentObject?.name].filter(Boolean).join(' / ');
+        const badge=box.querySelector('.gis-route-context');
+        badge.hidden=!context;
+        const footprint=corridor && mode==='macro';
+        badge.innerHTML=(footprint?`<canvas width="130" height="64" aria-label="${U.esc(corridor.name)}主线走向"></canvas>`:'')+
+          `<span>${U.esc(context)}${footprint?'<small>线形 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></small>':''}</span>`;
+        if(footprint)CorridorAssets.drawFootprint(badge.querySelector('canvas'),corridor.ref);
         const loading = el.querySelector('#twin-loading');
         loading.style.display = 'flex';
         setTimeout(() => {
@@ -1223,7 +1238,7 @@
         el.querySelectorAll('#gis-mode .seg').forEach(b => {
           const selected = b.dataset.m === mode;
           b.classList.toggle('on', selected);
-          b.setAttribute('aria-pressed', String(selected));
+          b.setAttribute(b.tagName==='SUMMARY'?'aria-current':'aria-pressed', String(selected));
         });
         syncSceneSel();
         syncConsole();
@@ -1265,12 +1280,24 @@
           history.replaceState(history.state, '', '#/gis?' + next);
         };
       }
-      el.querySelectorAll('#gis-mode [data-m]').forEach(b => b.addEventListener('click', () => {
+      el.querySelectorAll('#gis-mode button[data-m]').forEach(b => b.addEventListener('click', () => {
         if (b.dataset.m !== mode) openScene(b.dataset.m);
       }));
-      el.querySelector('#gis-scene')?.addEventListener('change', ev => {
-        if (screen || mode === 'tunnel') { openScene(mode, ev.target.value); return; }
-        sceneKey = ev.target.value; rebuild();
+      const modeBar=el.querySelector('#gis-mode');
+      modeBar.addEventListener('click',event=>{
+        const option=event.target.closest('button[data-object]');
+        if(!option)return;
+        const picker=option.closest('details');
+        picker.open=false;picker.querySelector('summary').focus();
+        if(option.dataset.mode!==mode || option.dataset.object!==sceneKey)openScene(option.dataset.mode,option.dataset.object);
+      });
+      closeSceneMenus=new AbortController();
+      document.addEventListener('pointerdown',event=>{
+        for(const picker of modeBar.querySelectorAll('details[open]'))if(!picker.contains(event.target))picker.open=false;
+      },{signal:closeSceneMenus.signal});
+      modeBar.addEventListener('keydown',event=>{
+        const picker=modeBar.querySelector('details[open]');
+        if(event.key==='Escape' && picker){picker.open=false;picker.querySelector('summary').focus();}
       });
       el.querySelector('#hud-top').addEventListener('click', () => {
         restorePortalLabels();

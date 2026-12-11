@@ -24,7 +24,7 @@
       <nav class="ct-poses" aria-label="三维视角"><button data-view="network">线路全景</button><button data-view="site">桥隧工点</button><button data-view="detail">设备近景</button></nav>
       <aside class="ct-side" id="ct-list"><h3>沿线设备 <small>样例点位</small></h3><div class="ct-list"></div><div class="ct-info" aria-live="polite"></div></aside>
       <div class="ct-message" role="status">正在加载线路与三维工点…</div>
-      <footer><span>公开线形 © OpenStreetMap 贡献者 · 地形 Terrain Tiles · 工点采用示例 BIM 模型</span><a href="${UI.moduleHref('gis',{display:'screen'})}">更多孪生场景 ›</a></footer></section>`;
+      <footer><span>公开线形 © OpenStreetMap 贡献者 · 地形 Terrain Tiles · 工点采用示例 BIM 模型</span><a href="${CorridorAssets.href(route.ref)}">返回路线全景 ›</a></footer></section>`;
     const root=el.firstElementChild,host=root.querySelector('.ct-view'),msg=root.querySelector('.ct-message');
     let dead=false,viewer,handler,fallbackMap,feature,devices,active,meta,C,frame,marker,models=[],view='site',loaded=false,failed=false;
     const networkPins=new Map();

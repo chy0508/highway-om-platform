@@ -49,6 +49,27 @@
     }
     return points;
   }
-  function href(ref,asset){return UI.moduleHref('gis',{display:'screen',corridor:ref,...(asset?{asset}: {})});}
-  window.CorridorAssets={load,samples,states,href};
+  function href(ref,asset){return UI.moduleHref('gis',{display:'screen',corridor:ref,...(asset?{asset}:{mode:'macro'})});}
+  async function drawFootprint(canvas,ref){
+    try{
+      const data=await load();
+      if(!canvas.isConnected)return;
+      const line=data.features.find(f=>f.properties.ref===ref);
+      if(!line){canvas.hidden=true;return;}
+      const ctx=canvas.getContext('2d'),path=new Path2D();
+      let west=Infinity,north=Infinity,east=-Infinity,south=-Infinity;
+      for(const part of line.geometry.coordinates){
+        part.forEach(([lng,lat],i)=>{
+          const {x,y}=L.CRS.EPSG3857.project(L.latLng(lat,lng));
+          west=Math.min(west,x);east=Math.max(east,x);
+          north=Math.min(north,-y);south=Math.max(south,-y);
+          if(i===0)path.moveTo(x,-y);else path.lineTo(x,-y);
+        });
+      }
+      const scale=Math.min((canvas.width-10)/Math.max(1,east-west),(canvas.height-10)/Math.max(1,south-north));
+      ctx.translate(canvas.width/2,canvas.height/2);ctx.scale(scale,scale);ctx.translate(-(east+west)/2,-(south+north)/2);
+      ctx.lineWidth=2.8/scale;ctx.lineCap='round';ctx.strokeStyle='#7de1d3';ctx.stroke(path);
+    }catch{canvas.hidden=true;}
+  }
+  window.CorridorAssets={load,samples,states,href,drawFootprint};
 })();

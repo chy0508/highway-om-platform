@@ -1,8 +1,6 @@
 (function () {
   'use strict';
   const D = window.DB, U = window.UI;
-  const overview = '#/gis?mode=macro&display=screen';
-  const nodeURL = id => '#/gis?view=node&node=' + id + '&display=screen';
   const views = {
     bridge: {
       buttons: [['overview','桥梁全景'],['under','桥下视角'],['top','俯瞰']],
@@ -21,13 +19,13 @@
         landscape: {position:[49,-171,85],target:[218,-1,32],fov:51}
       },
       parts: ['分离式双洞门','洞内车道与机电照明','洞口边坡与桥隧衔接'],
-      link: ['设备孪生', '#/gis?mode=tunnel&scene=QL&display=screen'],
+      link: ['设备孪生', {mode:'tunnel',scene:'QL'}],
       image: 'assets/3d/songlan-overview.png'
     },
     hub: {
       buttons: [['overview','枢纽全景'],['top','俯瞰'],['ramps','匝道近景']],
       parts: ['主线与跨线桥','直接匝道与环形匝道','边坡及周边林地'],
-      link: ['路段孪生', '#/gis?mode=road&scene=RS-HUB&display=screen']
+      link: ['路段孪生', {mode:'road',scene:'RS-HUB'}]
     }
   };
 
@@ -120,20 +118,21 @@
   }
   customElements.define('route-node-view', RouteNodeView);
 
-  window.Pages.gis.renderFeature = function (el, node) {
+  window.Pages.gis.renderFeature = function (el, node, corridor) {
     document.body.classList.add('gis-screen-mode');
     const spec = views[node.id];
+    const href = params=>U.esc(U.moduleHref('gis',{...(corridor?{corridor:corridor.ref}:{}),...params}));
     el.innerHTML = `<section class="route-node-shell" aria-label="${U.esc(node.name)}三维近景">
       <header class="route-node-header">
-        <a class="hud-btn route-node-back" href="${overview}">${U.icon('back',14)} 返回宏观路网</a>
-        <div class="route-node-title"><h2>${node.name}</h2><span>${D.ROAD.name} · ${D.kmText(node.km)}</span></div>
+        <a class="hud-btn route-node-back" href="${href({mode:'macro'})}">${U.icon('back',14)} 返回路线全景</a>
+        <div class="route-node-title"><h2>${node.name}</h2><span>${corridor?corridor.ref+' '+corridor.name+' · 示范场景':D.ROAD.name} · ${D.kmText(node.km)}</span></div>
         <nav aria-label="重点节点">${Twin.FEATURE_NODES.map(item =>
-          `<a href="${nodeURL(item.id)}" ${item.id === node.id ? 'aria-current="page"' : ''}>${U.icon(item.icon,14)} ${item.type}</a>`).join('')}</nav>
+          `<a href="${href({view:'node',node:item.id})}" ${item.id === node.id ? 'aria-current="page"' : ''}>${U.icon(item.icon,14)} ${item.type}</a>`).join('')}</nav>
       </header>
       <div class="route-node-viewport">
         <aside class="route-node-info" id="route-node-info"><h3>主体构件</h3>
           <ul>${spec.parts.map(part => `<li>${part}</li>`).join('')}</ul>
-          ${spec.link ? `<a href="${spec.link[1]}">${spec.link[0]} ›</a>` : ''}
+          ${spec.link ? `<a href="${href(spec.link[1])}">${spec.link[0]} ›</a>` : ''}
         </aside>
         <small class="route-node-credit">模型示意</small>
       </div>

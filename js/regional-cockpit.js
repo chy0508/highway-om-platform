@@ -78,9 +78,10 @@
         <div class="rg-health-legend">${states.map(([key,label,n])=>`<button data-health="${key}" ${ready?'':'disabled'} title="查看${label}设备"><i class="${key}"></i><span>${label}</span><b>${ready?C.fmt(n):'…'}</b></button>`).join('')}</div>`;
       const sorted=[...data.operations].sort((a,b)=>(b.fault||0)-(a.fault||0));
       const max=Math.max(1,...sorted.map(r=>r.fault||0));
-      $('.rg-route-list').innerHTML=sorted.map(r=>`<button type="button" data-road="${r.ref}" style="--road-ink:${PublicRoadMap.inks[r.ref]}" aria-pressed="${r.ref===ref}" title="定位${r.ref} ${r.name}的故障设备" ${ready?'':'disabled'}>
-        <span class="rg-road-id">${r.ref}</span><span class="rg-road-name">${r.name}</span><b>${ready?C.fmt(r.fault):'…'}<small> 台</small></b>
-        <span class="rg-road-track" aria-hidden="true"><i style="width:${(r.alarm||0)*100/max}%"></i><i style="width:${ready?r.offline*100/max:0}%"></i></span></button>`).join('');
+      $('.rg-route-list').innerHTML=sorted.map(r=>`<div class="rg-route-row" style="--road-ink:${PublicRoadMap.inks[r.ref]}">
+        <a class="rg-road-link" href="${CorridorAssets.href(r.ref)}" title="进入${r.ref} ${r.name}路线全景"><span class="rg-road-id">${r.ref}</span><span class="rg-road-name">${r.name}</span></a>
+        <button type="button" data-road="${r.ref}" aria-pressed="${r.ref===ref}" aria-label="定位${r.name}的故障设备" title="定位故障设备" ${ready?'':'disabled'}><b>${ready?C.fmt(r.fault):'…'}<small> 台</small></b></button>
+        <span class="rg-road-track" aria-hidden="true"><i style="width:${(r.alarm||0)*100/max}%"></i><i style="width:${ready?r.offline*100/max:0}%"></i></span></div>`).join('');
     }
     function draw(){
       root.dataset.topic=topic;

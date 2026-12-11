@@ -237,9 +237,12 @@
 .rg-health-legend .alarm {background:var(--state-alarm);}.rg-health-legend .offline {background:var(--state-off);}
 .rg-routes {display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden;}
 .rg-route-list {display:grid;grid-auto-rows:minmax(33px,1fr);flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:0 var(--panel-pad);}
-.rg-route-list button {display:grid;align-content:center;align-items:center;grid-template-columns:3.8em 1fr auto;gap:.28em .65em;text-align:left;border-bottom:1px solid var(--line);font-size:clamp(11px,.85cqw,24px);padding:.2em 0;}
-.rg-route-list button:last-child {border-bottom:0;}
-.rg-route-list button:hover,.rg-route-list button[aria-pressed=true] {background:#4385a91f;}
+.rg-route-row {display:grid;align-content:center;align-items:center;grid-template-columns:3.8em 1fr auto;gap:.28em .65em;border-bottom:1px solid var(--line);font-size:clamp(11px,.85cqw,24px);padding:.2em 0;}
+.rg-route-row:last-child {border-bottom:0;}
+.rg-road-link {grid-column:1/3;display:grid;grid-template-columns:3.8em 1fr;align-items:center;gap:.65em;color:inherit;text-decoration:none;}
+.rg-road-link .rg-road-id {grid-row:1;}
+.rg-road-link:hover,.rg-route-row button:hover {text-decoration:underline;}
+.rg-route-row:focus-within,.rg-route-row:hover,.rg-route-row:has([aria-pressed=true]) {background:#4385a91f;}
 .rg-road-id {grid-area:1/1/3/2;justify-self:start;min-width:3.4em;text-align:center;font-size:.85em;font-weight:700;letter-spacing:.04em;color:#a3e6df;border-radius:4px;padding:.26em;background:#15353d;border:1px solid #30716f;}
 .rg-road-name {font-weight:550;white-space:nowrap;}
 .rg-route-list b {color:#ffcc8b;font-weight:650;}

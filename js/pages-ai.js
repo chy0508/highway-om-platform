@@ -132,9 +132,9 @@
       [{ label: '设备监测', page: 'devices' }, { label: '诊断中心', page: 'diagnosis' }, { label: '成本分析', page: 'cost' }], []);
   }
   function gisAnswer() {
-    return A(`数字孪生一张图提供四级视角：<b>宏观路网</b>（全线 58km、${D.TUNNELS.length} 座隧道、${D.TOLLS.length} 处收费站、${D.ROOMS.length} 处机房）→ <b>重点路段</b>（情报板/摄像机/车流光轨）→ <b>隧道洞内</b>（射流风机/照明分区/CO·VI）→ <b>机房</b>（机柜/UPS/精密空调/动环）。点击宏观热区即可下钻，控制台可调节昼夜/车流/图层与机房工况参数（仅评估、不下发）。`,
+    return A(`数字孪生一张图提供四级视角：<b>路线全景</b>（全线 58km、${D.TUNNELS.length} 座隧道、${D.TOLLS.length} 处收费站、${D.ROOMS.length} 处机房）→ <b>重点路段</b>（情报板/摄像机/车流光轨）→ <b>隧道洞内</b>（射流风机/照明分区/CO·VI）→ <b>机房</b>（机柜/UPS/精密空调/动环）。点击宏观热区即可下钻，控制台可调节昼夜/车流/图层与机房工况参数（仅评估、不下发）。`,
       [{ label: '隧道', value: D.TUNNELS.length + ' 座' }, { label: '收费站', value: D.TOLLS.length + ' 处' }, { label: '机房', value: D.ROOMS.length + ' 处' }, { label: '孪生视角', value: '4 级' }],
-      ['宏观路网热区：隧道/路段/机房均可点击下钻（交互）。', '隧道孪生映射 JF-01~04 风机与 Z-01~06 照明分区状态。', '机房孪生映射动环温度/UPS 负载/电池健康度，并给出预警推算。'],
+      ['路线全景热区：隧道/路段/机房均可点击下钻（交互）。', '隧道孪生映射 JF-01~04 风机与 Z-01~06 照明分区状态。', '机房孪生映射动环温度/UPS 负载/电池健康度，并给出预警推算。'],
       LIM.concat(['孪生场景为采用模型坐标，工程定位以竣工图为准。']),
       [{ label: '进入数字孪生', page: 'gis' }, { label: '机房孪生', page: 'gis', params: { mode: 'room', scene: 'MR-01' } }], []);
   }
