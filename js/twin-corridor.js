@@ -391,10 +391,10 @@
       return [x - Math.sin(angle) * lateral, y, center(x) + Math.cos(angle) * lateral];
     }
 
-    function trafficMatrix(x, lateral, direction, matrix) {
+    function trafficMatrix(x, lateral, direction, matrix, surfaceY = roadY) {
       const angle = heading(x);
       matrix.makeRotationY(-angle + (direction < 0 ? Math.PI : 0));
-      matrix.setPosition(x - Math.sin(angle) * lateral, roadY, center(x) + Math.cos(angle) * lateral);
+      matrix.setPosition(x - Math.sin(angle) * lateral, surfaceY, center(x) + Math.cos(angle) * lateral);
     }
 
     function strip(intervals, profile, material, colorAt = null, grade = null) {
@@ -731,6 +731,14 @@
       addStrip(intervals, [[rail - .35, -1.2], [rail - .35, .85], [rail + .35, .85], [rail + .35, -1.2]], concreteEdge);
     }
     surround.add(approaches);
+    if (tunnel) {
+      surround.trafficPath = {
+        trafficExtent: length,
+        trafficMatrix(x, lateral, direction, matrix) {
+          corridor.trafficMatrix(x, lateral, direction, matrix, grade(x) + .012);
+        }
+      };
+    }
     return surround;
   }
 

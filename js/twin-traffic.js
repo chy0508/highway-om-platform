@@ -169,8 +169,6 @@
   function create(scene, road, capacity, {
     lanes = [1.83, -1.83, 4.81, -4.81], scale = 1, directionAt = Math.sign
   } = {}) {
-    const length = road.trafficExtent * 2;
-    const spacing = length / Math.ceil(capacity / lanes.length);
     const directions = lanes.map(offset => directionAt(offset));
     const outerLane = new Map();
     lanes.forEach((offset, lane) => {
@@ -204,7 +202,7 @@
       fleets[type].body.setColorAt(slot, palette[(i + Math.floor(i / 4)) % palette.length]);
     });
     const matrix = new THREE.Matrix4(), size = new THREE.Vector3(scale, scale, scale);
-    const wrap = x => THREE.MathUtils.euclideanModulo(x + road.trafficExtent, length) - road.trafficExtent;
+    const wrap = x => THREE.MathUtils.euclideanModulo(x + road.trafficExtent, road.trafficExtent * 2) - road.trafficExtent;
     let count = 0;
     function advance(dt) {
       for (let i = 0; i < count; i++) {
@@ -225,12 +223,22 @@
       advance(0);
     }
     function randomize(rng) {
+      const length = road.trafficExtent * 2;
+      const spacing = length / Math.ceil(capacity / lanes.length);
       const phase = lanes.map(() => rng() * length);
       cars.forEach((car, i) => { car.x = wrap(phase[car.lane] + (Math.floor(i / lanes.length) + rng() * .33) * spacing); });
       advance(0);
     }
 
-    return { advance, setCount, randomize };
+    function setPath(nextRoad) {
+      if (nextRoad === road) return;
+      const ratio = nextRoad.trafficExtent / road.trafficExtent;
+      for (const car of cars) car.x *= ratio;
+      road = nextRoad;
+      advance(0);
+    }
+
+    return { advance, setCount, randomize, setPath };
   }
 
   window.TwinTraffic = { create, straightPath };

@@ -746,8 +746,8 @@
       this.tunnelTitle = this.addLabel(t.name + ' · 隧道数字孪生（洞内机电）', '#4fd8f0', D.kmText(t.start) + '—' + D.kmText(t.end) + ' · 长' + t.length + 'm · 三维模型', 0, 20, 0, 7.5);
       // 现有模型为单洞双车道，两条车道的车流都朝出口行驶。
       const roadY = deck.position.y + deckThickness / 2;
-      const path = TwinTraffic.straightPath(L / 2, roadY + .012);
-      this.routeTraffic = TwinTraffic.create(S, path, 10, {
+      this.tunnelInteriorPath = TwinTraffic.straightPath(L / 2, roadY + .012);
+      this.routeTraffic = TwinTraffic.create(S, this.tunnelInteriorPath, 10, {
         lanes: [-2.9, 2.9], scale: 1.22, directionAt: () => 1
       });
       this.routeTraffic.randomize(D.rng('tunnel-cars-' + t.id));
@@ -939,6 +939,9 @@
         this.scene.add(this.detailLandscape);
       }
       if (this.detailLandscape) this.detailLandscape.visible = on;
+      if (this.tunnelInteriorPath && on !== wasOn) {
+        this.routeTraffic.setPath(on ? this.detailLandscape.trafficPath : this.tunnelInteriorPath);
+      }
       this.detailDraftingSurface.forEach(surface => { surface.visible = !on; });
       if (this.tunnelTitle) {
         this.tunnelTitle.position.y = on ? this.detailLandscape.userData.titleHeight : 20;
