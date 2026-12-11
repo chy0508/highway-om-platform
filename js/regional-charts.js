@@ -142,7 +142,12 @@
     }
     if(kind==='line'||kind==='columns'){
       const inks=kind==='columns'&&chart.names.length>1?['#ffc06c','#66c3f4']:[palette[0]];
-      return `<div class="rg-series"><div class="rg-chart-key">${legend(chart.names,inks)}${chart.target?`<span>┄ 目标 ${chart.target}%</span>`:''}</div><div class="rg-plot"></div></div>`;
+      const totals=chart.names.map((name,i)=>{
+        const values=chart.values[i];
+        const value=kind==='line'?values.at(-1):values.reduce((a,b)=>a+b,0);
+        return `<span><small><i style="--ink:${inks[i]}"></i>${kind==='line'?'期末':name+'合计'}</small><b>${fmt(value,precision)}<em>${unit}</em></b></span>`;
+      }).join('');
+      return `<div class="rg-series"><div class="rg-series-totals">${totals}${chart.target?`<small class="rg-target">目标 ${chart.target}%</small>`:''}</div><div class="rg-plot"></div></div>`;
     }
     if(kind==='mix'){
       const total=rows.reduce((v,row)=>v+row[1],0);
@@ -179,6 +184,8 @@
     if(c.target)drawing+=`<path d="M${left} ${y(c.target)}h${width}" class="rg-goal"/>`;
     c.values.forEach((vals,j)=>{
       const ink=c.values.length>1?['#ffc06c','#6ec8fb'][j]:palette[0];
+      const barFill=gradient+'-bar-'+j;
+      if(c.kind==='columns')drawing+=`<defs><linearGradient id="${barFill}" x2="0%" y2="100%"><stop stop-color="${ink}"/><stop offset="100%" stop-color="${ink}" stop-opacity=".38"/></linearGradient></defs>`;
       if(c.kind==='line'){
         const points=vals.map((v,i)=>x(i)+','+y(v)).join(' ');
         drawing+=`<polygon points="${x(0)},${top+height} ${points} ${x(xs-1)},${top+height}" fill="url(#${gradient})"/>`;
@@ -186,10 +193,13 @@
       if(c.kind==='line')drawing+=`<polyline points="${vals.map((v,i)=>`${x(i)},${y(v)}`).join(' ')}" fill="none" stroke="${ink}" stroke-width="2.4"/>`;
       vals.forEach((v,i)=>{
         const tip=`<title>${c.labels[i]} · ${c.names[j]} ${fmt(v,c.precision)} ${c.unit}</title>`;
-        if(c.kind==='line')drawing+=`<circle cx="${x(i)}" cy="${y(v)}" r="3" stroke="${ink}" stroke-width="1.8" fill="#102237">${tip}</circle>`;
+        if(c.kind==='line'){
+          if(i===xs-1)drawing+=`<circle cx="${x(i)}" cy="${y(v)}" r="7" fill="${ink}" fill-opacity=".15"/>`;
+          drawing+=`<circle cx="${x(i)}" cy="${y(v)}" r="${i===xs-1?3.5:2}" stroke="${ink}" stroke-width="1.5" fill="${i===xs-1?'#e5fffb':'#102237'}">${tip}</circle>`;
+        }
         else {
           const bw=Math.min(width/xs*.68/c.values.length,w*.09);
-          drawing+=`<rect x="${x(i)+(j-c.values.length/2)*bw}" y="${y(v)}" width="${Math.max(1,bw-1)}" height="${Math.max(0,y(0)-y(v))}" rx="1.5" fill="${ink}">${tip}</rect>`;
+          drawing+=`<rect x="${x(i)+(j-c.values.length/2)*bw}" y="${y(v)}" width="${Math.max(1,bw-1)}" height="${Math.max(0,y(0)-y(v))}" rx="2" fill="url(#${barFill})">${tip}</rect>`;
           if(c.values.length===1)drawing+=`<text x="${x(i)}" y="${y(v)-3}" text-anchor="middle">${fmt(v,c.precision)}</text>`;
         }
       });

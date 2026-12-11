@@ -11,6 +11,7 @@
   function mount(map,features,ledger,host){
     const routes=new Map(features.map(f=>[f.properties.ref,f.properties]));
     const pins=L.layerGroup().addTo(map);
+    const leaders=L.layerGroup().addTo(map);
     let ref='',site='',cat='',filter='all',rows=[],placed=[],frame,disposed=false;
     function describe(){
       return [ref||'全网',site&&ledger.sites.get(site).name,cat&&DB.CATS[cat].name].filter(Boolean).join(' / ');
@@ -38,36 +39,54 @@
       else if(site){host.select(ref);}
       else host.reset();
     }
-    function marker(point,html,action,compact=false){
+    function marker(point,html,action,compact=false,road=''){
       const node=document.createElement('div');
       node.className=compact?'ra-pinbody ra-small':'ra-pinbody';node.innerHTML=html;
+      if(road)node.style.setProperty('--road-ink',PublicRoadMap.inks[road]);
       L.DomEvent.disableClickPropagation(node);
       node.querySelector('button').onclick=action;
       const latlng=[point[1],point[0]];
       L.marker(latlng,{icon:L.divIcon({className:'ra-pin',html:node,iconSize:[0,0]}),keyboard:false,riseOnHover:true}).addTo(pins);
-      placed.push({node,latlng});
+      placed.push({node,latlng,road});
     }
     function cluster(point,title,items,action,road){
       const s=counts(items),risk=s.fault;
       const titleHtml=road?`<a class="ra-road-tag" href="${CorridorAssets.href(road)}" title="进入${esc(title)}线路孪生"><strong>${esc(road)}</strong> ${esc(routes.get(road).name)} ↗</a>`:`<span>${esc(title)}</span>`;
-      marker(point,`${titleHtml}<button type="button" aria-label="展开${esc(title)}，${s.total}台设备，${risk}台故障"><b>${num(s.total)}<small> 台</small></b><em class="${risk?'ra-risk':''}">${risk?'故障 '+num(risk):'正常'}</em> ›</button>`,action);
+      marker(point,`${titleHtml}<button type="button" aria-label="展开${esc(title)}，${s.total}台设备，${risk}台故障"><b>${num(s.total)}<small> 台</small></b><em class="${risk?'ra-risk':''}">${risk?'故障 '+num(risk):'正常'}</em> ›</button>`,action,false,road);
     }
     function arrange(){
       cancelAnimationFrame(frame);
       frame=requestAnimationFrame(()=>{
         if(disposed)return;
         const occupied=[];
-        for(const {node,latlng} of placed){
+        leaders.clearLayers();
+        const view=host.frame(),container=map.getContainer().getBoundingClientRect();
+        const left=view.left-container.left,right=view.right-container.left;
+        const top=view.top-container.top,bottom=view.bottom-container.top;
+        for(const {node,latlng,road} of placed){
           const p=map.latLngToContainerPoint(latlng),w=node.offsetWidth,h=node.offsetHeight;
-          const options=[[0,0],[0,-h-4],[0,h+4],[-w*.64,0],[w*.64,0],[-w*.6,h],[w*.6,h],[0,-h*2],[0,h*2]];
+          const callout=road && view.width>=480;
+          const side=p.x<(left+right)/2?-1:1;
+          const dx=side*(w/2+Math.min(view.width*.047,60));
+          const options=callout?[[dx,-h*.65],[dx,h*.65],[-dx,-h*.65],[-dx,h*.65],[dx,-h*1.8],[-dx,h*1.8],[0,0]]:
+            [[0,0],[0,-h-4],[0,h+4],[-w*.64,0],[w*.64,0],[-w*.6,h],[w*.6,h],[0,-h*2],[0,h*2]];
           let best=Infinity,choice;
           for(const [x,y] of options){
             const rect=[p.x+x-w/2-2,p.y+y-h/2-2,p.x+x+w/2+2,p.y+y+h/2+2];
-            const area=occupied.reduce((n,a)=>n+Math.max(0,Math.min(a[2],rect[2])-Math.max(a[0],rect[0]))*Math.max(0,Math.min(a[3],rect[3])-Math.max(a[1],rect[1])),0);
+            const overflow=callout?w*(Math.max(0,top-rect[1])+Math.max(0,rect[3]-bottom))+h*(Math.max(0,left-rect[0])+Math.max(0,rect[2]-right)):0;
+            const area=occupied.reduce((n,a)=>n+Math.max(0,Math.min(a[2],rect[2])-Math.max(a[0],rect[0]))*Math.max(0,Math.min(a[3],rect[3])-Math.max(a[1],rect[1])),overflow);
             if(area<best){best=area;choice={x,y,rect};}
             if(!area)break;
           }
           node.style.marginLeft=choice.x+'px';node.style.marginTop=choice.y+'px';occupied.push(choice.rect);
+          if(callout && choice.x){
+            const ink=PublicRoadMap.inks[road],edge=choice.x-Math.sign(choice.x)*w/2;
+            const elbow=map.containerPointToLatLng(p.add([edge*.55,choice.y]));
+            const end=map.containerPointToLatLng(p.add([edge,choice.y]));
+            L.polyline([latlng,elbow,end],{interactive:false,color:ink,opacity:.8,weight:1.3}).addTo(leaders);
+            L.circleMarker(latlng,{interactive:false,radius:6,color:ink,weight:1,fillColor:ink,fillOpacity:.18}).addTo(leaders);
+            L.circleMarker(latlng,{interactive:false,radius:2.5,stroke:false,fillColor:'#edfffc',fillOpacity:1}).addTo(leaders);
+          }
         }
       });
     }
@@ -193,7 +212,7 @@
     }
     return {scope(id){ref=id;site='';cat='';sync();},setFilter,browse,back,feed,
       refitSite(){if(!site||!rows.length)return false;fit(rows,13);return true;},
-      destroy(){disposed=true;cancelAnimationFrame(frame);map.off('moveend',move);pins.remove();}};
+      destroy(){disposed=true;cancelAnimationFrame(frame);map.off('moveend',move);pins.remove();leaders.remove();}};
   }
   window.RegionalAssetMap={mount};
 })();

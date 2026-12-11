@@ -2,7 +2,7 @@
   'use strict';
   // Zhejiang relief is a georeferenced Web Mercator mosaic of zoom-8 Terrarium tiles.
   const reliefBounds = [[25.7998912, 115.3125], [33.1375512, 125.15625]];
-  const inks = {G60:'#49ebdc',G25:'#80cafc',G15:'#48c5fc',G56:'#a99dfa',G1512:'#8bdfbc',G92:'#77a6ff'};
+  const inks = {G60:'#65edcd',G25:'#81c3ff',G15:'#50dcf6',G56:'#b8a9ff',G1512:'#b0df98',G92:'#849fff'};
   function mount(host, callbacks) {
     const map = L.map(host, {
       zoomControl: false, attributionControl: false, renderer: L.svg(),
@@ -12,7 +12,13 @@
     map.createPane('relief').style.zIndex = 180;
     L.imageOverlay('assets/geography/world-relief.webp', [[-85.0511288, -180], [85.0511288, 180]],
       {pane: 'relief', interactive: false}).addTo(map);
-    L.imageOverlay('assets/geography/zhejiang-night.webp', reliefBounds, {pane: 'relief', interactive: false}).addTo(map);
+    L.imageOverlay('assets/geography/zhejiang-atlas.webp', reliefBounds, {pane: 'relief', interactive: false}).addTo(map);
+    const scaleBar=L.control.scale({metric:true,imperial:false,maxWidth:78}).addTo(map);
+    callbacks.scaleContainer.append(scaleBar.getContainer());
+    const graticule=[];
+    for(let lon=116;lon<=125;lon++)graticule.push([[26,lon],[33,lon]]);
+    for(let lat=26;lat<=33;lat++)graticule.push([[lat,116],[lat,125]]);
+    L.polyline(graticule,{pane:'relief',interactive:false,weight:1,color:'#afd6e2',opacity:.10,dashArray:'2 5'}).addTo(map);
     map.createPane('networkContext').style.zIndex = 350;
     map.createPane('routeGlow').style.zIndex = 380;
     map.createPane('routeHit').style.zIndex = 410;
@@ -49,7 +55,7 @@
       explorer?.scope(ref);
       for (const [id, road] of routes) {
         road.layer.setStyle(style(id));
-        road.glow.setStyle({opacity:active && id!==active ? .04 : .16});
+        road.glow.setStyle({opacity:active && id!==active ? .035 : .19});
       }
       if (ref) {
         const road = routes.get(ref);
@@ -93,7 +99,7 @@
         for (const [name, point] of Object.entries(data.cities)) cityLabel(point,name);
         const ledger=RegionalAssetLedger.build(data);
         explorer=RegionalAssetMap.mount(map,data.features,ledger,{
-          framing,select,reset,changed:callbacks.onMapScope,updated:()=>callbacks.onInventory(ledger)
+          framing,select,reset,frame:callbacks.frame,changed:callbacks.onMapScope,updated:()=>callbacks.onInventory(ledger)
         });
         callbacks.onReady(data.features.map(f => f.properties),ledger,explorer);
         reset();
@@ -125,5 +131,5 @@
       destroy() {destroyed = true; explorer?.destroy(); abort.abort(); resize.disconnect(); map.remove();}
     };
   }
-  window.PublicRoadMap = {mount};
+  window.PublicRoadMap = {mount, inks};
 })();

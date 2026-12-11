@@ -4,6 +4,21 @@
   const demoHref=U.moduleHref('dashboard',{scope:'demo'});
   const sourceUrl='https://www.openstreetmap.org/copyright';
   const periods=[7,30];
+  function kpiGraphics(report){
+    const miles=report.active.map(r=>r.km), longest=Math.max(...miles);
+    const routeBars=miles.map((km,i)=>`<i style="width:${100*km/longest}%;--ink:${PublicRoadMap.inks[report.active[i].ref]}"></i>`).join('');
+    const highest=Math.max(...report.inventory);
+    const columns=report.inventory.map(n=>`<i style="height:${100*n/highest}%"></i>`).join('');
+    const rates=report.daily.map(d=>d.online),lo=Math.min(...rates),range=Math.max(...rates)-lo||1;
+    const points=rates.map((n,i)=>`${100*i/(rates.length-1)},${23-18*(n-lo)/range}`).join(' ');
+    const alarmShare=report.fault?100*report.alarm/report.fault:0;
+    return [
+      `<span class="rg-mini-roads" title="各线路管辖里程">${routeBars}</span>`,
+      `<span class="rg-mini-columns" title="六大设备专业数量分布">${columns}</span>`,
+      `<svg class="rg-mini-trend" viewBox="0 0 100 28" preserveAspectRatio="none" role="img" aria-label="近 ${report.days} 天在线率走势"><polygon points="0,28 ${points} 100,28"/><polyline points="${points}"/></svg>`,
+      `<span class="rg-mini-fault" title="故障设备中的在线告警及离线占比" style="--alarm-share:${alarmShare}%"></span>`
+    ];
+  }
   function render(el) {
     let topic='device', chartGroup=0, days=30, ref='', streets=false, compare=['G60','G25','G15'];
     let data,charts, explorer,assetStats,roads=[],drawFrame;
@@ -15,10 +30,11 @@
           <select class="rg-period" aria-label="统计周期">${periods.map(n=>`<option value="${n}" ${n===30?'selected':''}>近 ${n} 天</option>`).join('')}</select></nav>
         <aside class="rg-rail rg-left" aria-label="设备状态与线路分布">
           <section class="rg-fleet rg-glass"><header class="rg-pane-heading"><h3>设备状态</h3><span class="rg-area-name"></span></header><div class="rg-health"></div></section>
-          <section class="rg-routes rg-glass"><header class="rg-pane-heading"><h3>线路故障分布</h3><span>故障数 ↓</span></header><div class="rg-route-list"></div></section>
+          <section class="rg-routes rg-glass"><header class="rg-pane-heading"><h3>线路故障分布</h3><span class="rg-risk-key"><i></i>告警<i></i>离线</span></header><div class="rg-route-list"></div></section>
         </aside>
-        <section class="rg-map-window" aria-label="路网视野"><div class="rg-map-head"><div class="rg-scope rg-glass">${U.icon('road',15)}<select aria-label="按线路筛选指标"><option value="">浙江路网 · 全网</option></select><a class="rg-enter" hidden>进入孪生 ›</a></div>
+        <section class="rg-map-window" aria-label="路网视野"><div class="rg-map-head"><div class="rg-scope rg-glass"><select aria-label="按线路筛选指标"><option value="">浙江高速路网</option></select><a class="rg-enter" hidden>进入孪生 ›</a></div>
           <button type="button" class="rg-layer rg-glass" data-action="layer" aria-label="切换街道底图" aria-pressed="false" title="切换底图">${U.icon('map',14)} <span>地形</span></button></div>
+          <div class="rg-map-bearing"><span class="rg-north" aria-label="正北">N<i></i></span><span class="rg-scale" aria-label="地图比例尺"></span></div>
           <div class="rg-map-actions rg-glass"><button type="button" data-action="home" aria-label="复位地图" title="全网视野">⌖</button><button type="button" data-action="in" aria-label="放大地图">＋</button><button type="button" data-action="out" aria-label="缩小地图">−</button></div>
           <div class="rg-legend rg-glass"><button type="button" data-action="back" aria-label="返回上一级地图" hidden>‹</button><button type="button" data-action="browse" disabled>设备分布</button><select class="ra-filter" aria-label="地图设备状态" disabled><option value="all">全部状态</option><option value="fault">仅看故障</option><option value="alarm">在线告警</option><option value="offline">离线</option><option value="online">在线正常</option></select></div>
         </section>
@@ -60,9 +76,9 @@
         <div class="rg-health-legend">${states.map(([key,label,n])=>`<button data-health="${key}" ${ready?'':'disabled'} title="查看${label}设备"><i class="${key}"></i><span>${label}</span><b>${ready?C.fmt(n):'…'}</b></button>`).join('')}</div>`;
       const sorted=[...data.operations].sort((a,b)=>(b.fault||0)-(a.fault||0));
       const max=Math.max(1,...sorted.map(r=>r.fault||0));
-      $('.rg-route-list').innerHTML=sorted.map(r=>`<button type="button" data-road="${r.ref}" aria-pressed="${r.ref===ref}" title="定位${r.ref} ${r.name}的故障设备" ${ready?'':'disabled'}>
+      $('.rg-route-list').innerHTML=sorted.map(r=>`<button type="button" data-road="${r.ref}" style="--road-ink:${PublicRoadMap.inks[r.ref]}" aria-pressed="${r.ref===ref}" title="定位${r.ref} ${r.name}的故障设备" ${ready?'':'disabled'}>
         <span class="rg-road-id">${r.ref}</span><span class="rg-road-name">${r.name}</span><b>${ready?C.fmt(r.fault):'…'}<small> 台</small></b>
-        <span class="rg-road-track" aria-hidden="true"><i style="width:${(r.fault||0)*100/max}%"></i></span></button>`).join('');
+        <span class="rg-road-track" aria-hidden="true"><i style="width:${(r.alarm||0)*100/max}%"></i><i style="width:${ready?r.offline*100/max:0}%"></i></span></button>`).join('');
     }
     function draw(){
       root.dataset.topic=topic;
@@ -73,7 +89,8 @@
         ['online','设备在线率',C.fmt(data.rate,1),'%'],['faults','故障设备',assetStats?C.fmt(data.fault):'…','台']];
       const captions=[data.active.length+' 条管辖线路',M.categories.length+' 个设备专业','离线 '+C.fmt(data.offline)+' 台',assetStats?'在线告警 '+C.fmt(data.alarm)+' · 离线 '+C.fmt(data.offline):'正在汇总'];
       const icons=['road','db','net','bell'];
-      statsPane.innerHTML=kpis.map(([key,name,val,unit],i)=>`<button type="button" data-action="${key}" title="${captions[i]}"><i>${U.icon(icons[i],18)}</i><span>${name}</span><strong>${val}<small>${unit}</small></strong><em>${captions[i]}</em></button>`).join('');
+      const graphics=kpiGraphics(data);
+      statsPane.innerHTML=kpis.map(([key,name,val,unit],i)=>`<button type="button" data-action="${key}" title="${captions[i]}"><span class="rg-kpi-name">${U.icon(icons[i],16)}${name}</span><strong>${val}<small>${unit}</small></strong><span class="rg-mini" aria-hidden="true">${key==='faults'&&(!assetStats||!data.fault)?'':graphics[i]}</span><em>${captions[i]}</em></button>`).join('');
       drawNetwork();
       function card(key){
         const c=list[key], tag=c.kind==='bars'||c.kind==='columns'&&c.unit==='h'?c.unit:'';
@@ -147,8 +164,9 @@
       },
       frame:()=>$('.rg-map-window').getBoundingClientRect(),
       frameElement:$('.rg-map-window'),
+      scaleContainer:$('.rg-scale'),
       onZoom(_,min,max){$('[data-action=in]').disabled=max;$('[data-action=out]').disabled=min;},
-      onReady(items,ledger,view){explorer=view;assetStats=ledger.statsByRoute();draw();roads=items;scopeSelect.innerHTML='<option value="">浙江路网 · 全网</option>'+items.map(x=>`<option value="${x.ref}">${x.ref} ${x.name}</option>`).join('');},
+      onReady(items,ledger,view){explorer=view;assetStats=ledger.statsByRoute();draw();roads=items;scopeSelect.innerHTML='<option value="">浙江高速路网</option>'+items.map(x=>`<option value="${x.ref}">${x.ref} ${x.name}</option>`).join('');},
       onSelect(id){scopeSelect.value=id;const link=$('.rg-enter');link.hidden=!id;if(id)link.href=CorridorAssets.href(id);if(ref===id)return;ref=id;draw();},
       onError(){scopeSelect.disabled=true;$('.rg-map-head').insertAdjacentHTML('beforeend','<button type="button" data-action="reload" class="rg-glass">重载线路</button>');}
     });
