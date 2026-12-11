@@ -49,7 +49,7 @@
     }
     function cluster(point,title,items,action,road){
       const s=counts(items),risk=s.fault;
-      const titleHtml=road?`<a href="${CorridorAssets.href(road)}" title="进入${esc(title)}线路孪生">${esc(title)} ↗</a>`:`<span>${esc(title)}</span>`;
+      const titleHtml=road?`<a class="ra-road-tag" href="${CorridorAssets.href(road)}" title="进入${esc(title)}线路孪生"><strong>${esc(road)}</strong> ${esc(routes.get(road).name)} ↗</a>`:`<span>${esc(title)}</span>`;
       marker(point,`${titleHtml}<button type="button" aria-label="展开${esc(title)}，${s.total}台设备，${risk}台故障"><b>${num(s.total)}<small> 台</small></b><em class="${risk?'ra-risk':''}">${risk?'故障 '+num(risk):'正常'}</em> ›</button>`,action);
     }
     function arrange(){

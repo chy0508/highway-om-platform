@@ -5,7 +5,7 @@
   const sourceUrl='https://www.openstreetmap.org/copyright';
   const periods=[7,30];
   function render(el) {
-    let topic='device', days=30, ref='', streets=false, compare=['G60','G25','G15'];
+    let topic='device', chartGroup=0, days=30, ref='', streets=false, compare=['G60','G25','G15'];
     let data,charts, explorer,assetStats,roads=[],drawFrame;
     el.innerHTML=`<main class="rg-cockpit" data-boards="on" data-mobile="left" aria-label="集团高速机电运维综合驾驶舱">
       <div class="rg-map" aria-label="浙江高速公路交互地图"></div>
@@ -13,14 +13,17 @@
         <header class="rg-summary rg-glass" aria-label="路网关键指标"><div class="rg-kpis"></div></header>
         <nav class="rg-topics rg-glass" aria-label="七类监管"><div class="rg-topic-options">${C.topics.map(([key,label,icon])=>`<button type="button" data-topic="${key}" aria-pressed="${key===topic}">${U.icon(icon,17)}${label}</button>`).join('')}</div>
           <select class="rg-period" aria-label="统计周期">${periods.map(n=>`<option value="${n}" ${n===30?'selected':''}>近 ${n} 天</option>`).join('')}</select></nav>
-        <aside class="rg-rail rg-left" aria-label="监管指标"></aside>
+        <aside class="rg-rail rg-left" aria-label="设备状态与线路分布">
+          <section class="rg-fleet rg-glass"><header class="rg-pane-heading"><h3>设备状态</h3><span class="rg-area-name"></span></header><div class="rg-health"></div></section>
+          <section class="rg-routes rg-glass"><header class="rg-pane-heading"><h3>线路故障分布</h3><span>故障数 ↓</span></header><div class="rg-route-list"></div></section>
+        </aside>
         <section class="rg-map-window" aria-label="路网视野"><div class="rg-map-head"><div class="rg-scope rg-glass">${U.icon('road',15)}<select aria-label="按线路筛选指标"><option value="">浙江路网 · 全网</option></select><a class="rg-enter" hidden>进入孪生 ›</a></div>
           <button type="button" class="rg-layer rg-glass" data-action="layer" aria-label="切换街道底图" aria-pressed="false" title="切换底图">${U.icon('map',14)} <span>地形</span></button></div>
           <div class="rg-map-actions rg-glass"><button type="button" data-action="home" aria-label="复位地图" title="全网视野">⌖</button><button type="button" data-action="in" aria-label="放大地图">＋</button><button type="button" data-action="out" aria-label="缩小地图">−</button></div>
           <div class="rg-legend rg-glass"><button type="button" data-action="back" aria-label="返回上一级地图" hidden>‹</button><button type="button" data-action="browse" disabled>设备分布</button><select class="ra-filter" aria-label="地图设备状态" disabled><option value="all">全部状态</option><option value="fault">仅看故障</option><option value="alarm">在线告警</option><option value="offline">离线</option><option value="online">在线正常</option></select></div>
         </section>
-        <aside class="rg-rail rg-right" aria-label="重点关注"></aside>
-        <nav class="rg-mobile-nav rg-glass" aria-label="看板切换"><button data-panel="left" aria-pressed="true">监管指标</button><button data-panel="right" aria-pressed="false">重点关注</button><button data-panel="compare" aria-pressed="false">跨线路对标</button></nav>
+        <aside class="rg-rail rg-right rg-glass" aria-label="专题分析"><header class="rg-pane-heading"><h3 class="rg-topic-name"></h3><select class="rg-analysis-group" aria-label="选择分析图组"></select></header><div class="rg-analysis"></div></aside>
+        <nav class="rg-mobile-nav rg-glass" aria-label="看板切换"><button data-panel="left" aria-pressed="true">线路状态</button><button data-panel="right" aria-pressed="false">专题分析</button><button data-panel="compare" aria-pressed="false">跨线路对标</button></nav>
         <section class="rg-compare rg-glass" aria-labelledby="rg-compare-title"><header><h3 id="rg-compare-title"></h3><button data-action="compare">选择线路 ${U.icon('opt',13)}</button><button data-action="source">指标来源 ›</button></header><div class="rg-peers"></div></section>
       </div>
       <footer class="rg-foot"><span>路线 © <a href="${sourceUrl}" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">地形</a></span></footer>
@@ -38,7 +41,7 @@
     window.addEventListener('focus',updateLayout);
     const $=sel=>root.querySelector(sel);
     const scopeSelect=$('.rg-scope select');
-    const statsPane=$('.rg-kpis'),left=$('.rg-left'),right=$('.rg-right'),peers=$('.rg-peers');
+    const statsPane=$('.rg-kpis'),analysis=$('.rg-analysis'),peers=$('.rg-peers');
     const plotState=new Map();
     const periodName=()=>`${data.dates[0]} 至 ${data.dates[1]} · 近 ${days} 天`;
     const scopeName=()=>ref?`${ref} ${M.corridors.find(r=>r.ref===ref).name}`:'全网';
@@ -47,6 +50,20 @@
       drawFrame=requestAnimationFrame(()=>{for(const [node,c] of plotState)C.plot(node,c);});
     }
     const resize=new ResizeObserver(queuePlots);
+    function drawNetwork(){
+      $('.rg-area-name').textContent=ref||'全网';
+      const states=[['online','在线正常',data.count-data.fault],['alarm','在线告警',data.alarm],['offline','离线',data.offline]];
+      const normal=100*(data.count-data.fault)/data.count;
+      const alarmEnd=100*(data.count-data.offline)/data.count;
+      const ready=Boolean(assetStats);
+      $('.rg-health').innerHTML=`<div class="rg-health-ring" style="--normal:${ready?normal:0}%;--alarm-end:${ready?alarmEnd:0}%;"><div><b>${ready?C.fmt(normal,1):'…'}<small>%</small></b><span>正常占比</span></div></div>
+        <div class="rg-health-legend">${states.map(([key,label,n])=>`<button data-health="${key}" ${ready?'':'disabled'} title="查看${label}设备"><i class="${key}"></i><span>${label}</span><b>${ready?C.fmt(n):'…'}</b></button>`).join('')}</div>`;
+      const sorted=[...data.operations].sort((a,b)=>(b.fault||0)-(a.fault||0));
+      const max=Math.max(1,...sorted.map(r=>r.fault||0));
+      $('.rg-route-list').innerHTML=sorted.map(r=>`<button type="button" data-road="${r.ref}" aria-pressed="${r.ref===ref}" title="定位${r.ref} ${r.name}的故障设备" ${ready?'':'disabled'}>
+        <span class="rg-road-id">${r.ref}</span><span class="rg-road-name">${r.name}</span><b>${ready?C.fmt(r.fault):'…'}<small> 台</small></b>
+        <span class="rg-road-track" aria-hidden="true"><i style="width:${(r.fault||0)*100/max}%"></i></span></button>`).join('');
+    }
     function draw(){
       root.dataset.topic=topic;
       data=M.report(days,ref,assetStats);
@@ -56,16 +73,18 @@
         ['online','设备在线率',C.fmt(data.rate,1),'%'],['faults','故障设备',assetStats?C.fmt(data.fault):'…','台']];
       const captions=[data.active.length+' 条管辖线路',M.categories.length+' 个设备专业','离线 '+C.fmt(data.offline)+' 台',assetStats?'在线告警 '+C.fmt(data.alarm)+' · 离线 '+C.fmt(data.offline):'正在汇总'];
       const icons=['road','db','net','bell'];
-      statsPane.innerHTML=kpis.map(([key,name,val,unit],i)=>`<button type="button" data-action="${key}" title="${captions[i]}"><i>${U.icon(icons[i],18)}</i><span>${name}</span><strong>${val}<small>${unit}</small></strong></button>`).join('');
+      statsPane.innerHTML=kpis.map(([key,name,val,unit],i)=>`<button type="button" data-action="${key}" title="${captions[i]}"><i>${U.icon(icons[i],18)}</i><span>${name}</span><strong>${val}<small>${unit}</small></strong><em>${captions[i]}</em></button>`).join('');
+      drawNetwork();
       function card(key){
         const c=list[key], tag=c.kind==='bars'||c.kind==='columns'&&c.unit==='h'?c.unit:'';
         return `<article class="rg-card rg-glass" data-chart="${key}"><h3><button type="button" data-detail="${key}" title="查看${c.title}指标来源">${C.heading(c.title,tag)}<i>›</i></button></h3>${C.content(c)}</article>`;
       }
-      const keys=C.layouts[topic];
-      left.innerHTML=keys.slice(0,4).map(card).join('');
-      right.innerHTML=keys.slice(4).map(card).join('');
+      const groups=C.layouts[topic];
+      $('.rg-analysis-group').innerHTML=groups.map(([label],i)=>`<option value="${i}" ${i===chartGroup?'selected':''}>${label}</option>`).join('');
+      analysis.innerHTML=groups[chartGroup].slice(1).map(card).join('');
       root.querySelectorAll('[data-topic]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.topic===topic)));
       const topicName=C.topics.find(([key])=>key===topic)[1];
+      $('.rg-topic-name').textContent=topicName;
       $('#rg-compare-title').textContent=topicName+' · 线路对标';
       peers.innerHTML=C.comparisons(topic,compare.map(id=>byRef[id])).map((c,i)=>{
         const key='peer-'+topic+'-'+i;
@@ -139,14 +158,25 @@
       compare:choosePeers,source,home:map.reset,in:()=>map.scale(1.25),out:()=>map.scale(.8),reload:U.render,
       layer:()=>{streets=!streets;map.setStreets(streets);const b=$('[data-action=layer]');b.setAttribute('aria-pressed',String(streets));b.setAttribute('aria-label',streets?'切换地形底图':'切换街道底图');b.querySelector('span').textContent=streets?'街道':'地形';}
     };
+    function showPanel(panel){
+      root.dataset.mobile=panel;
+      root.querySelectorAll('[data-panel]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.panel===panel)));
+      queuePlots();
+    }
     root.onclick=e=>{
       const b=e.target.closest('button');if(!b)return;
-      if(b.dataset.topic){topic=b.dataset.topic;draw();}
-      else if(b.dataset.panel){root.dataset.mobile=b.dataset.panel;root.querySelectorAll('[data-panel]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));queuePlots();}
+      if(b.dataset.road){explorer.setFilter('fault');map.select(b.dataset.road);}
+      else if(b.dataset.health){if(ref)map.select(ref);else map.reset();explorer.setFilter(b.dataset.health);explorer.browse();}
+      else if(b.dataset.topic){
+        topic=b.dataset.topic;chartGroup=0;draw();
+        if(window.matchMedia('(max-width:820px)').matches && root.dataset.mobile==='left')showPanel('right');
+      }
+      else if(b.dataset.panel)showPanel(b.dataset.panel);
       else if(b.dataset.detail)detail(b.dataset.detail);
       else if(b.dataset.action)actions[b.dataset.action]?.();
     };
     $('.ra-filter').onchange=e=>explorer?.setFilter(e.target.value);
+    $('.rg-analysis-group').onchange=e=>{chartGroup=Number(e.target.value);draw();};
     scopeSelect.onchange=()=>scopeSelect.value?map.select(scopeSelect.value):map.reset();
     $('.rg-period').onchange=e=>{days=Number(e.target.value);draw();};
     return ()=>{

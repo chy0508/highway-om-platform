@@ -7,13 +7,13 @@
     ['energy','能耗与双碳','opt'],['safety','安全合规','shield'],['service','服务质量','net'],['cost','成本绩效','cost']
   ];
   const layouts={
-    device:['online','mix','offline','age','alarms','orders','inspection','outage'],
-    asset:['mix','assets','age','ageCounts','online','offline','orders','inspection'],
-    work:['volume','orders','inspection','repair','alarms','outage','offline','online'],
-    energy:['energyDay','energyRank','carbon','energyMean','costDay','costRank','online','inspection'],
-    safety:['alarms','critical','inspection','offline','orders','online','outage','overdue'],
-    service:['online','outage','first','coverage','alarms','orders','inspection','repair'],
-    cost:['costDay','costRank','energyRank','repair','volume','orders','inspection','first']
+    device:[['运行态势','online','alarms'],['设备分布','mix','offline'],['运维进展','orders','inspection'],['资产与服务','age','outage']],
+    asset:[['资产构成','mix','assets'],['服役年限','age','ageCounts'],['在线状态','online','offline'],['养护情况','orders','inspection']],
+    work:[['工单处置','volume','orders'],['巡检与修复','inspection','repair'],['告警影响','alarms','outage'],['设备状态','offline','online']],
+    energy:[['用电分析','energyDay','energyRank'],['能耗与排放','carbon','energyMean'],['费用分析','costDay','costRank'],['运行保障','online','inspection']],
+    safety:[['告警处置','alarms','critical'],['巡检执行','inspection','overdue'],['设备状态','online','offline'],['业务影响','orders','outage']],
+    service:[['服务连续性','online','outage'],['服务保障','first','coverage'],['告警处置','alarms','orders'],['巡检与修复','inspection','repair']],
+    cost:[['成本分析','costDay','costRank'],['能耗与修复','energyRank','repair'],['维修工单','volume','orders'],['运维效能','inspection','first']]
   };
   function comparisons(topic,roads){
     const inventory=r=>r.inventory.reduce((a,b)=>a+b,0);
