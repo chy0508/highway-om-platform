@@ -118,7 +118,7 @@
   }
   customElements.define('route-node-view', RouteNodeView);
 
-  window.Pages.gis.renderFeature = function (el, node, corridor) {
+  window.Pages.gis.renderFeature = function (el, node, corridor, toolbar) {
     document.body.classList.add('gis-screen-mode');
     const spec = views[node.id];
     const href = params=>U.esc(U.moduleHref('gis',{...(corridor?{corridor:corridor.ref}:{}),...params}));
@@ -126,8 +126,8 @@
       <header class="route-node-header">
         <a class="hud-btn route-node-back" href="${href({mode:'macro'})}">${U.icon('back',14)} 返回路线全景</a>
         <div class="route-node-title"><h2>${node.name}</h2><span>${corridor?corridor.ref+' '+corridor.name+' · 示范场景':D.ROAD.name} · ${D.kmText(node.km)}</span></div>
-        <nav aria-label="重点节点">${Twin.FEATURE_NODES.map(item =>
-          `<a href="${href({view:'node',node:item.id})}" ${item.id === node.id ? 'aria-current="page"' : ''}>${U.icon(item.icon,14)} ${item.type}</a>`).join('')}</nav>
+        ${toolbar || `<nav aria-label="重点节点">${Twin.FEATURE_NODES.map(item =>
+          `<a href="${href({view:'node',node:item.id})}" ${item.id === node.id ? 'aria-current="page"' : ''}>${U.icon(item.icon,14)} ${item.type}</a>`).join('')}</nav>`}
       </header>
       <div class="route-node-viewport">
         <aside class="route-node-info" id="route-node-info"><h3>主体构件</h3>

@@ -293,28 +293,29 @@
         return;
       }
       const feature = params.view === 'node' && Twin.FEATURE_NODES.find(node => node.id === params.node);
-      if (feature) {
+      if (feature && feature.id !== 'bridge') {
         P.gis.renderFeature(el, feature, corridor);
         return;
       }
       const bridgeView = params.view !== 'workbench' && (['bridge', 'songlan'].includes(params.view) || params.scope);
-      const screen = (params.display === 'screen' || Boolean(corridor)) && !bridgeView;
+      const bridgeScene = params.mode === 'bridge' || feature?.id === 'bridge';
+      const screen = (bridgeScene || params.display === 'screen' || Boolean(corridor)) && !bridgeView;
       if (screen) document.body.classList.add('gis-screen-mode');
-      const modes = [['macro', 'map', '路线全景'], ['road', 'road', '路段孪生'], ['tunnel', 'cube', '隧道孪生'], ['room', 'db', '机房孪生']];
+      const modes = [['macro', 'map', '路线全景'], ['road', 'road', '路段孪生'], ['tunnel', 'cube', '隧道孪生'], ['bridge', 'road', '桥梁孪生'], ['room', 'db', '机房孪生']];
       const objects = {road:Twin.ROAD_SCENES, tunnel:D.TUNNELS, room:D.ROOMS};
       const detailTerrain = key => key === 'road' || key === 'tunnel';
       const fdev = params.focus ? D.byCode[params.focus] : null;
       const fpl = fdev ? (fdev.place || '') : '';
       const tunnel = fdev && (D.TUNNELS.find(t => fpl.includes(t.name)) || D.tunnelOf(fdev.km));
       const inferredMode = fdev?.cat === 'room' || /机房/.test(fpl) ? 'room' : !fdev || tunnel ? 'tunnel' : 'road';
-      const mode = modes.some(([key]) => key === params.mode) ? params.mode : params.mode === 'bim' ? 'tunnel' : corridor && !fdev ? 'macro' : inferredMode;
+      const mode = bridgeScene ? 'bridge' : modes.some(([key]) => key === params.mode) ? params.mode : params.mode === 'bim' ? 'tunnel' : corridor && !fdev ? 'macro' : inferredMode;
       const defaultScene = mode === 'tunnel' ? tunnel?.id || 'QL' : mode === 'room' ? D.ROOMS.find(r => fpl.includes(r.name))?.id || 'MR-01' : 'RS-QL';
       let sceneKey = objects[mode]?.some(s=>s.id===params.scene) ? params.scene : defaultScene;
       const sceneSelect = '<select class="sel" id="gis-scene" aria-label="场景点位"></select>';
       const terrainToggle = '<button type="button" class="btn" id="gis-environment" role="switch" aria-label="地形环境"></button>';
-      const sceneFields = bridgeView ? sceneSelect + terrainToggle : mode === 'room' ? '' : terrainToggle;
+      const sceneFields = bridgeView ? sceneSelect + terrainToggle : ['room', 'bridge'].includes(mode) ? '' : terrainToggle;
       function modeControl([key,icon,label]){
-        if(key==='macro' || bridgeView)return `<button type="button" class="seg" data-m="${key}" aria-pressed="false">${U.icon(icon,13)} ${label}</button>`;
+        if(key==='macro' || key==='bridge' || bridgeView)return `<button type="button" class="seg" data-m="${key}" aria-pressed="false">${U.icon(icon,13)} ${label}</button>`;
         return `<details class="gis-picker" name="gis-object-pickers"><summary class="seg" data-m="${key}">${U.icon(icon,13)} ${label}<i aria-hidden="true">▾</i></summary>
           <div class="gis-object-list" aria-label="${label}对象">${objects[key].map(obj=>`<button type="button" data-mode="${key}" data-object="${obj.id}">${U.esc(obj.name)}</button>`).join('')}</div></details>`;
       }
@@ -327,6 +328,34 @@
         ${sceneToolbar}</header>`;
       if (bridgeView) {
         P.gis.renderBridge(el, params, heading);
+        return;
+      }
+      function bindSceneMenus() {
+        el.querySelectorAll('#gis-mode button[data-m]').forEach(b => b.addEventListener('click', () => {
+          if (b.dataset.m !== mode) openScene(b.dataset.m);
+        }));
+        const modeBar=el.querySelector('#gis-mode');
+        modeBar.addEventListener('click',event=>{
+          const option=event.target.closest('button[data-object]');
+          if(!option)return;
+          const picker=option.closest('details');
+          picker.open=false;picker.querySelector('summary').focus();
+          if(option.dataset.mode!==mode || option.dataset.object!==sceneKey)openScene(option.dataset.mode,option.dataset.object);
+        });
+        closeSceneMenus=new AbortController();
+        document.addEventListener('pointerdown',event=>{
+          for(const picker of modeBar.querySelectorAll('details[open]'))if(!picker.contains(event.target))picker.open=false;
+        },{signal:closeSceneMenus.signal});
+        modeBar.addEventListener('keydown',event=>{
+          const picker=modeBar.querySelector('details[open]');
+          if(event.key==='Escape' && picker){picker.open=false;picker.querySelector('summary').focus();}
+        });
+      }
+      if (bridgeScene) {
+        P.gis.renderFeature(el, Twin.FEATURE_NODES.find(n => n.id === 'bridge'), corridor, sceneToolbar);
+        const active = el.querySelector('[data-m="bridge"]');
+        active.classList.add('on'); active.setAttribute('aria-pressed', 'true');
+        bindSceneMenus();
         return;
       }
       const startScene = sceneKey;
@@ -356,10 +385,7 @@
               <div class="card-h"><span class="card-t" id="layer-title">图层控制</span></div>
               <div class="card-b" id="gis-layers"></div>
             </div>
-            <div class="card dark-panel mt">
-              <div class="card-h"><span class="card-t">重点区位 · 点击下钻</span></div>
-              <div class="card-b" id="gis-drill"></div>
-            </div>
+            <div id="gis-room-alerts"></div>
             <div class="card dark-panel mt" id="gis-status-card">
               <div class="card-h"><span class="card-t">状态筛选</span></div>
               <div class="card-b"><div class="pills" id="gis-status">
@@ -705,8 +731,7 @@
         const next = twin.roomModel.overlay === layer ? 'layout' : layer;
         const equipment = next === 'power' ? 'power' : ['climate', 'monitor'].includes(next) ? 'cam' : null;
         if (equipment && !twin.equip[equipment]) {
-          twin.setEquip(equipment, true);
-          setSwitchState(el.querySelector(`[data-eq="${equipment}"]`), true);
+          setSceneLayer(equipment, true);
         }
         twin.setRoomLayer(next);
         syncRoomTools();
@@ -718,10 +743,10 @@
         if (node) {
           const layer = Object.keys(twin.equipGroups).find(key => twin.equipGroups[key] === node.parent);
           if (layer && !twin.equip[layer]) {
-            twin.setEquip(layer, true);
-            setSwitchState(el.querySelector(`[data-eq="${layer}"]`), true);
+            setSceneLayer(layer, true);
           }
         }
+        if (model.slots.has(code) && !layerVisible('racks')) setSceneLayer('racks', true);
         if (!twin.locateRoomAlarm(code)) return false;
         if (node) {
           syncRoomTools();
@@ -877,121 +902,71 @@
         rebuild();
         U.toast(m === 'tunnel' ? '已下钻进入隧道数字孪生场景' : m === 'room' ? '已下钻进入机房数字孪生场景' : '已下钻进入路段数字孪生场景', 'ok');
       }
-      const listRowTag = screen ? 'button' : 'div';
-      const listRowType = screen ? ' type="button"' : '';
-      function focusRows(items) {
-        return items.map(([code, name]) => `<${listRowTag}${listRowType} class="nav-sub-item gis-list-entry" style="padding:6px 8px;color:${name.includes('⚠') ? '#ff9d9d' : '#9fb4d0'}" data-focus="${code}">${name}</${listRowTag}>`).join('');
+      function buildRoomExtras() {
+        const model = twin.roomModel;
+        if (!model) return;
+        const occupied = model.racks.filter(rack => rack.slots.length);
+        const empty = model.racks.filter(rack => !rack.slots.length);
+        const rackGroups = [
+          { label: '有设备', style: 'occupied', racks: occupied },
+          { label: '空柜', style: 'empty', racks: empty }
+        ];
+        el.querySelector('#twin-legend').innerHTML = `<div class="room-rack-key">
+          ${rackGroups.map(({ label, style, racks }) => `<div class="li">
+            <i class="room-rack-symbol" data-occupancy="${style}" aria-hidden="true"></i>
+            ${label} ${racks.length} 柜
+          </div>`).join('')}
+        </div>` + roomStatusLegend;
+        const alerts = [...model.alerts.values()].sort((a, b) => b.score - a.score);
+        const alarmList = alerts.length ? `<section class="room-alarm-list" id="room-alarm-list" aria-label="机房故障告警">
+          <h4>故障告警 <span>${alerts.length}</span></h4>
+          ${alerts.map(alert => `<button type="button" class="room-alarm-entry" aria-pressed="false"
+            data-room-alert="${alert.device.code}" data-alarm-impact="${alert.score >= 3 ? 'high' : 'attention'}">
+            <i class="room-led" aria-hidden="true"></i><span><b>${alert.device.code}</b><small>${alert.title} · ${alert.level ? D.LEVELS[alert.level] : D.STATUS[alert.device.status].name}</small></span>
+            <span class="room-alarm-locate">定位</span>
+          </button>`).join('')}
+        </section>` : '';
+        const alertsPanel = el.querySelector('#gis-room-alerts');
+        alertsPanel.innerHTML = alarmList;
+        alertsPanel.querySelectorAll('[data-room-alert]').forEach(b => b.onclick = () => showRoomAlarm(b.dataset.roomAlert));
       }
-      function focusFromList(item) {
-        const code = item.dataset.focus;
-        twin?.focus(code);
-        if (code.startsWith('Z-')) showInfo({ kind: 'zone', code, name: code + ' 照明分区' });
-        else if (code.startsWith('JF')) showInfo({ kind: 'fan', code, name: '射流风机 ' + code });
-        else if (!twin?.roomModel?.slots.has(code)) showInfo({ kind: 'device', code, name: item.textContent.replace('⚠ ', '') });
-        if (compactQuery?.matches) {
-          toggleOverlay('lists', false);
-          box.querySelector('[data-gis-overlay="lists"]').focus();
+      function layerVisible(key) {
+        return (mode === 'macro' || twin.fallbackEl ? twin.layers : twin.equip)[key] !== false;
+      }
+      function setSceneLayer(key, on) {
+        if (mode === 'macro' || twin.fallbackEl) {
+          twin.setLayer(key, on);
+        } else {
+          const level = twin.roomModel?.view.level;
+          if (!on && ((key === 'racks' && ['rack','server'].includes(level)) || (key === 'cam' && level === 'camera'))) twin.setRoomView('room');
+          twin.setEquip(key, on);
         }
+        for (const control of el.querySelectorAll('[data-layer="' + key + '"], [data-eq="' + key + '"]')) {
+          setSwitchState(control, on);
+          if (control.hasAttribute('role')) control.setAttribute('aria-checked', String(on));
+        }
+      }
+      function locateRow(row) {
+        twin.stopTour?.();
+        setAuto(false);
+        if (twin.fallbackEl) {
+          twin.focusFallback(row.code);
+          showInfo(row);
+        } else if (row.kind.startsWith('room-')) {
+          twin.setRoomView(row.kind.slice(5), row.code);
+        } else {
+          if (mode === 'tunnel' || row.kind === 'task' || row.kind === 'event') {
+            const node = row.node || twin.pickables.find(n => n.userData.code === row.code);
+            if (node) twin.focusObject(node);
+          } else twin.focus(row.code);
+          showInfo(row);
+        }
+        if (compactQuery?.matches) toggleOverlay('lists', false);
       }
       function buildLayers() {
-        const lb = el.querySelector('#gis-layers');
-        if (mode === 'macro') {
-          el.querySelector('#layer-title').textContent = '图层控制';
-          const items = Object.keys(D.CATS).map(c => [c, D.CATS[c].name, D.catStats[c].total, D.CATS[c].color])
-            .concat([['events', '未恢复重大事件', D.events.filter(D.isOpenMajor).length, '#ef4444'], ['tasks', '现场检测任务', D.tasks.length, '#8b5cf6']]);
-          lb.innerHTML = items.map(([k, n, cnt, col]) => `
-            <div class="flex ai-center" style="padding:4px 0;font-size:12px;color:#b9cde8">
-              <span class="cd" style="width:9px;height:9px;border-radius:50%;background:${col};flex:0 0 9px"></span>
-              <span style="flex:1;margin-left:7px">${n}</span><span class="small" style="color:#6d84a6">${cnt}</span>
-              ${switchControl(n, `data-layer="${k}" style="margin-left:8px"`)}
-            </div>`).join('');
-          lb.querySelectorAll('[data-layer]').forEach(sw => sw.addEventListener('click', () => {
-            const checked = !sw.classList.contains('on');
-            setSwitchState(sw, checked);
-            twin?.setLayer(sw.dataset.layer, checked);
-          }));
-        } else if (mode === 'room') {
-          el.querySelector('#layer-title').textContent = '机房对象定位';
-          const model = twin?.roomModel;
-          if (!model) {
-            const room = D.ROOMS.find(item => item.id === sceneKey);
-            lb.innerHTML = focusRows(D.devices.filter(d => d.place === room?.name).map(d => [d.code, d.name]));
-          } else {
-            const occupied = model.racks.filter(rack => rack.slots.length);
-            const empty = model.racks.filter(rack => !rack.slots.length);
-            const rackGroups = [
-              { label: '有设备', style: 'occupied', racks: occupied },
-              { label: '空柜', style: 'empty', racks: empty }
-            ];
-            el.querySelector('#twin-legend').innerHTML = `<div class="room-rack-key">
-              ${rackGroups.map(({ label, style, racks }) => `<div class="li">
-                <i class="room-rack-symbol" data-occupancy="${style}" aria-hidden="true"></i>
-                ${label} ${racks.length} 柜
-              </div>`).join('')}
-            </div>` + roomStatusLegend;
-            const alerts = [...model.alerts.values()].sort((a, b) => b.score - a.score);
-            const alarmList = alerts.length ? `<section class="room-alarm-list" id="room-alarm-list" aria-label="机房故障告警">
-              <h4>故障告警 <span>${alerts.length}</span></h4>
-              ${alerts.map(alert => `<button type="button" class="room-alarm-entry" aria-pressed="false"
-                data-room-alert="${alert.device.code}" data-alarm-impact="${alert.score >= 3 ? 'high' : 'attention'}">
-                <i class="room-led" aria-hidden="true"></i><span><b>${alert.device.code}</b><small>${alert.title} · ${alert.level ? D.LEVELS[alert.level] : D.STATUS[alert.device.status].name}</small></span>
-                <span class="room-alarm-locate">定位</span>
-              </button>`).join('')}
-            </section>` : '';
-            lb.innerHTML = alarmList + `<details class="room-rack-list" id="room-rack-list">
-              <summary>机柜列表 <span>有设备 ${occupied.length} · 空柜 ${empty.length}</span></summary>
-              <div class="room-rack-items">${rackGroups.filter(group => group.racks.length).map(({ label, style, racks }) => `
-                <div class="room-rack-group-title"><i class="room-rack-symbol" data-occupancy="${style}" aria-hidden="true"></i>${label} ${racks.length} 柜</div>
-                ${racks.map(rack => `<button type="button" data-room-rack="${rack.id}">
-                  <i class="room-led" data-rack-status="${rack.status}" aria-hidden="true"></i><b>${rack.id}</b><span>${rack.slots.length ? rack.slots.length + ' 台设备' : '空柜'}</span>
-                </button>`).join('')}
-              `).join('')}</div>
-            </details>` + focusRows([...model.equipment].map(([code, node]) => {
-              const d = D.byCode[code];
-              return [code, (d && d.status !== 'online' ? '⚠ ' : '') + node.name + ' · ' + code];
-            }));
-            lb.querySelectorAll('[data-room-rack]').forEach(button => button.addEventListener('click', () => {
-              twin?.setRoomView('rack', button.dataset.roomRack);
-              if (compactQuery?.matches) toggleOverlay('lists', false);
-            }));
-            lb.querySelectorAll('[data-room-alert]').forEach(button => button.addEventListener('click', () => showRoomAlarm(button.dataset.roomAlert)));
-          }
-        } else {
-          if (mode === 'tunnel' && sceneKey !== 'QL') {
-            el.querySelector('#layer-title').textContent = '隧道设备档案';
-            lb.innerHTML = tunnelAssets().slice(0, 8).map(d => `<button class="hud-btn" data-asset="${d.code}">${d.code} · ${d.type}</button>`).join('');
-            lb.querySelectorAll('[data-asset]').forEach(b => b.onclick = () => U.openDevice(b.dataset.asset));
-            return;
-          }
-          el.querySelector('#layer-title').textContent = mode === 'tunnel' ? '洞内对象定位' : '路段对象定位';
-          const objs = mode === 'tunnel'
-            ? [['JF-01', '射流风机 JF-01'], ['JF-02', '射流风机 JF-02'], ['JF-03', '射流风机 JF-03'], ['JF-04', '射流风机 JF-04'], ['Z-03', 'Z-03 照明分区 · '+lightingStatus()], ['CAM-01', '摄像机 CAM-01 · '+D.STATUS[D.byCode['CAM-01'].status].name], ['CAB-03', '外场机柜 CAB-03'], ['PDB-02', '照明配电柜 PDB-02']]
-            : [['VMS-01', '情报板 VMS-01'], ['VMS-02', '情报板 VMS-02'], ['CAM-101', '门架摄像机 CAM-101'], ['CAM-201', '路侧摄像机 CAM-201'], ['MET-01', '气象检测器 MET-01']];
-          const fault = mode === 'road' ? currentRoad()?.cameraFault : null;
-          if (fault) objs.splice(3, 0, [fault.code, '⚠ 门架摄像机 ' + fault.code + ' · ' + D.STATUS[fault.status].name]);
-          lb.innerHTML = focusRows(objs);
-        }
-        lb.querySelectorAll('[data-focus]').forEach(item => item.addEventListener('click', () => focusFromList(item)));
-      }
-      function buildDrill() {
-        const db = el.querySelector('#gis-drill');
-        const items = D.TUNNELS.map(t => ({ m: 'tunnel', key: t.id, name: t.name, sub: D.kmText(t.start) + '—' + D.kmText(t.end), col: t.hero ? '#4fd8f0' : '#7fb0ff' }))
-          .concat(ROAD.map(r => ({ m: 'road', key: r.id, name: r.name, sub: D.kmText(r.km), col: '#ffd24a' })))
-          .concat(D.ROOMS.map(rm => ({ m: 'room', key: rm.id, name: rm.name, sub: D.kmText(rm.km), col: '#19e3ff' })));
-        const features = mode === 'macro' ? `<div class="gis-feature-links" aria-label="重点节点三维近景">${Twin.FEATURE_NODES.map(node =>
-          `<a href="${U.esc(U.moduleHref('gis',{...routeParams,view:'node',node:node.id}))}" data-route-node="${node.id}">
-            <span aria-hidden="true" style="color:${node.color}">${U.icon(node.icon, 15)}</span>
-            <span><b>${node.name}</b><small>${node.type}近景 · ${D.kmText(node.km)}</small></span><span aria-hidden="true">›</span></a>`).join('')}</div>` : '';
-        db.innerHTML = features + items.map(it => `
-          <${listRowTag}${listRowType} class="nav-sub-item gis-list-entry" style="padding:7px 8px;display:flex;align-items:center;gap:8px;${mode === it.m && sceneKey === it.key ? 'background:rgba(47,123,255,.18);border-radius:6px' : ''}"${screen && mode === it.m && sceneKey === it.key ? ' aria-current="true"' : ''} data-drill="${it.m}|${it.key}">
-            <span class="cd" style="width:8px;height:8px;border-radius:50%;background:${it.col};flex:0 0 8px"></span>
-            <span style="flex:1;color:#cfe0f5;font-size:12px">${it.name}<br><span class="small" style="color:#6d84a6">${it.sub} · ${it.m === 'tunnel' ? '隧道孪生' : it.m === 'room' ? '机房孪生' : '路段孪生'}</span></span>
-            <span style="color:#4fd8f0">›</span>
-          </${listRowTag}>`).join('');
-        db.querySelectorAll('[data-drill]').forEach(it => it.addEventListener('click', () => {
-          const [m, k] = it.dataset.drill.split('|');
-          drill(m, k);
-        }));
+        const layers = TwinLayers.inventory(twin);
+        TwinLayers.mount(el.querySelector('#gis-layers'), layers, {isVisible:layerVisible, toggle:setSceneLayer, locate:locateRow});
+        if (mode === 'room') buildRoomExtras();
       }
       function spark(vals, color) {
         if (!vals || vals.length < 2) return '<div class="small muted" style="padding:8px 0">采集累积中…</div>';
@@ -1146,7 +1121,7 @@
         labelsBeforePortal = undefined;
       }
       function syncConsole() {
-        const eqMap = { macro: [], road: ['cam', 'vms', 'power'], tunnel: ['cam', 'fan', 'light', 'power'], room: ['cam', 'fan', 'light', 'power'] };
+        const eqMap = { macro: [], road: ['cam', 'vms', 'light', 'power'], tunnel: ['cam', 'fan', 'light', 'power'], room: ['cam', 'fan', 'light', 'power'] };
         const active = eqMap[mode];
         el.querySelectorAll('[data-eq]').forEach(sw => {
           const on = active.includes(sw.dataset.eq);
@@ -1242,7 +1217,6 @@
         });
         syncSceneSel();
         syncConsole();
-        buildDrill();
         if (!screen) buildBottom();
         buildTwin();
       }
@@ -1280,25 +1254,7 @@
           history.replaceState(history.state, '', '#/gis?' + next);
         };
       }
-      el.querySelectorAll('#gis-mode button[data-m]').forEach(b => b.addEventListener('click', () => {
-        if (b.dataset.m !== mode) openScene(b.dataset.m);
-      }));
-      const modeBar=el.querySelector('#gis-mode');
-      modeBar.addEventListener('click',event=>{
-        const option=event.target.closest('button[data-object]');
-        if(!option)return;
-        const picker=option.closest('details');
-        picker.open=false;picker.querySelector('summary').focus();
-        if(option.dataset.mode!==mode || option.dataset.object!==sceneKey)openScene(option.dataset.mode,option.dataset.object);
-      });
-      closeSceneMenus=new AbortController();
-      document.addEventListener('pointerdown',event=>{
-        for(const picker of modeBar.querySelectorAll('details[open]'))if(!picker.contains(event.target))picker.open=false;
-      },{signal:closeSceneMenus.signal});
-      modeBar.addEventListener('keydown',event=>{
-        const picker=modeBar.querySelector('details[open]');
-        if(event.key==='Escape' && picker){picker.open=false;picker.querySelector('summary').focus();}
-      });
+      bindSceneMenus();
       el.querySelector('#hud-top').addEventListener('click', () => {
         restorePortalLabels();
         if (!screen || !selectPreset('top')) twin?.topView();
@@ -1350,7 +1306,7 @@
       el.querySelectorAll('[data-eq]').forEach(sw => sw.addEventListener('click', () => {
         const checked = !sw.classList.contains('on');
         setSwitchState(sw, checked);
-        twin?.setEquip(sw.dataset.eq, checked);
+        if (twin) setSceneLayer(sw.dataset.eq, checked);
       }));
       el.querySelector('#ctl-setpoint').addEventListener('input', ev => {
         el.querySelector('#ctl-setpoint-v').textContent = (+ev.target.value).toFixed(1) + '℃';

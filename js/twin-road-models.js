@@ -200,7 +200,7 @@
     m.hood.side = THREE.DoubleSide;
     m.lampLens.emissive.set(0xffdca7);
     const plants = makeMedian(scene, length, m, rng);
-    const lamps = new THREE.Group(), lights = [];
+    const lamps = new THREE.Group(), lights = [], devices = [];
     const prototype = makeLamp(m);
     scene.add(lamps);
     for (let i = 0; i < 8; i++) {
@@ -210,6 +210,8 @@
         lamp.position.set(x, 0, z);
         lamp.rotation.y = z < 0 ? Math.PI : 0;
         lamps.add(lamp);
+        const code = 'LAMP-' + String(i * 2 + (z < 0 ? 1 : 2)).padStart(2, '0');
+        devices.push({model:lamp, code, name:'路灯 ' + code, facing:-Math.sign(z)});
         if (i % 2 === 0) {
           const light = new THREE.PointLight(0xffe2b2, 0, 29);
           light.position.set(x, 7.95, z - Math.sign(z) * 2.16);
@@ -220,7 +222,7 @@
       }
     }
 
-    const vms = new THREE.Group(), cameras = new THREE.Group(), devices = [];
+    const vms = new THREE.Group(), cameras = new THREE.Group();
     const addDevice = (group, model, code, name, x, y, z, facing) => {
       model.position.set(x, y, z);
       model.rotation.y = facing < 0 ? Math.PI : 0;
@@ -246,7 +248,7 @@
       tube(cameras, m.steel, [x, 7.57, 12], [x, 7.57, 11], .065);
       addDevice(cameras, camera.clone(), code, '路侧摄像机 ' + code, x, 7.05, 11, -1);
     });
-    return { plants, lights, lampLens: m.lampLens, vms, cameras, devices };
+    return { plants, lights, lamps, lampLens: m.lampLens, vms, cameras, devices };
   }
 
   window.TwinRoadModels = { build };

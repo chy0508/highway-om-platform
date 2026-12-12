@@ -421,7 +421,8 @@
       const texCache = {};
       const sample = D.devices.filter((d, i) => D.HERO[d.code] || i % 7 === 0);
       Object.keys(D.CATS).forEach(c => { this.markerGroups[c] = new THREE.Group(); S.add(this.markerGroups[c]); });
-      sample.forEach(d => {
+      this.deviceMarkers = new Map();
+      this.addDeviceMarker = d => {
         const key = d.cat + '|' + d.status;
         if (!texCache[key]) {
           const col = d.status === 'offline' ? '#94a3b8' : d.status === 'warn' ? '#f59e0b' : D.CATS[d.cat].color;
@@ -436,7 +437,10 @@
         spr.position.set(...routeCorridor.lateralPoint(x, d.direction === '南向' ? 6 : -6, 10.4));
         spr.userData = { kind: 'device', code: d.code, name: d.name };
         this.markerGroups[d.cat].add(spr); this.pickables.push(spr);
-      });
+        this.deviceMarkers.set(d.code, spr);
+        return spr;
+      };
+      sample.forEach(this.addDeviceMarker);
       // 事件光柱
       this.eventGroup = new THREE.Group(); S.add(this.eventGroup);
       D.events.filter(D.isOpenMajor).forEach((e, i) => {
@@ -513,6 +517,7 @@
       this.streetLights = roadModels.lights;
       this.nightMat(roadModels.lampLens, .035, 1.4);
       this.regEquip('vms', roadModels.vms);
+      this.regEquip('light', roadModels.lamps);
       this.regEquip('cam', roadModels.cameras);
 
       this.roadFocus = new Map();
@@ -561,8 +566,8 @@
           this.pickables.push(alert, pin);
         }
       }
-      this.addLabel('情报板 VMS-01/02', '#39ff8e', '', -40, 10, 0, 1.85);
-      if (!rs.cameraFault) this.addLabel('摄像机 CAM-101~104', '#7fb0ff', '', 20, 9.1, 0, 1.85);
+      roadModels.vms.add(this.addLabel('情报板 VMS-01/02', '#39ff8e', '', -40, 10, 0, 1.85));
+      if (!rs.cameraFault) roadModels.cameras.add(this.addLabel('摄像机 CAM-101~104', '#7fb0ff', '', 20, 9.1, 0, 1.85));
 
       const met = new THREE.Group();
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(.18, .24, 8, 8),
@@ -666,7 +671,7 @@
         }
         lightGrp.add(grp); this.zoneMeshes[z] = grp;
         const spr = this.addLabel(z + ' ' + zoneNames[i], bad ? '#ff9d9d' : '#ffd28a', bad ? '⚠ 18盏灯具异常' : qingling ? '照明正常' : '照明分区', x0, 12.5, 0, 5.4);
-        spr.userData = zoneSelection; this.pickables.push(spr);
+        lightGrp.add(spr); spr.userData = zoneSelection; this.pickables.push(spr);
       });
       // 射流风机
       const fanGrp = new THREE.Group(); S.add(fanGrp); this.equipGroups.fan = fanGrp;
@@ -688,12 +693,12 @@
         this.spinners.push({ obj: blades, speed: 5 + i * 0.4 });
         grp.position.set(x, 6.2, i % 2 ? 2.6 : -2.6);
         const fanCode = 'JF-0' + (i + 1);
-        grp.userData = qingling ? { kind: 'fan', code: fanCode, name: '射流风机 ' + fanCode } : { kind: 'schematic', name: '射流风机' };
+        grp.userData = qingling ? { kind: 'fan', code: fanCode, name: '射流风机 ' + fanCode } : { kind: 'schematic', code: t.id + '-' + fanCode, name: '射流风机 ' + (i + 1) };
         if (qingling) this.tunnelFocus.set(fanCode, x);
         fanGrp.add(grp);
         grp.traverse(o => { if (o.isMesh) { o.userData = grp.userData; this.pickables.push(o); } });
         const fanLabel = this.addLabel(qingling ? fanCode : '射流风机', '#4fd8f0', qingling ? '运行 · 30kW' : '设备模型', x, 10.2, grp.position.z, 3.6);
-        fanLabel.userData = grp.userData; this.pickables.push(fanLabel);
+        fanGrp.add(fanLabel); fanLabel.userData = grp.userData; this.pickables.push(fanLabel);
       }
       // 按当前隧道的台账状态绘制摄像机，恢复后取消故障标记。
       const camGrp = new THREE.Group(); S.add(camGrp); this.equipGroups.cam = camGrp;
@@ -727,23 +732,48 @@
         box.position.set(c.x, -2.2, 8.6);
         const device = qingling && D.byCode[c.code];
         const name = c.name.replace(' ' + c.code, '');
-        box.userData = device ? { kind: 'device', code: c.code, name: c.name } : {kind:'schematic', name:name + '模型'};
+        box.userData = device ? { kind: 'device', code: c.code, name: c.name } : {kind:'schematic', code:t.id + '-' + c.code, name};
         if (device) this.tunnelFocus.set(c.code, c.x);
         powGrp.add(box); this.pickables.push(box);
         const color = device ? D.STATUS[device.status].color : '#4fd8f0';
         const led = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.25, 1.45), new THREE.MeshBasicMaterial({ color }));
         led.position.set(c.x, -0.8, 8.6); powGrp.add(led);
         const cabinetLabel = this.addLabel(device ? c.code : name, color, null, c.x, 1.4, 8.6, 3.2);
-        cabinetLabel.userData = box.userData; this.pickables.push(cabinetLabel);
+        powGrp.add(cabinetLabel); cabinetLabel.userData = box.userData; this.pickables.push(cabinetLabel);
       });
       // 紧急电话/消火栓 niches
       [-70, -10, 50].forEach((x, i) => {
         const niche = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.4, 0.6), new THREE.MeshStandardMaterial({ color: 0xd0453a, roughness: 0.6 }));
         niche.position.set(x, -2.6, -8.4);
-        niche.userData = { kind: 'schematic', name: '紧急电话/消火栓箱 ' + (i + 1) };
+        niche.userData = { kind: 'schematic', code: t.id + '-SOS-' + (i + 1), name: '紧急电话/消火栓箱 ' + (i + 1) };
         powGrp.add(niche); this.pickables.push(niche);
       });
       this.tunnelTitle = this.addLabel(t.name + ' · 隧道数字孪生（洞内机电）', '#4fd8f0', D.kmText(t.start) + '—' + D.kmText(t.end) + ' · 长' + t.length + 'm · 三维模型', 0, 20, 0, 7.5);
+      // Assets without a dedicated model use their recorded chainage within this bore.
+      if (!this.three) {
+        const pinMaterials = new Map();
+        for (const device of D.devices) {
+          if (D.tunnelOf(device.km)?.id !== t.id || this.tunnelFocus.has(device.code)) continue;
+          let key = 'asset-' + device.cat;
+          if (device.type.includes('摄像机')) key = 'cam';
+          else if (device.type.includes('风机')) key = 'fan';
+          else if (/灯具|照明回路/.test(device.type)) key = 'light';
+          else if (device.cat === 'power') key = 'power';
+          if (!pinMaterials.has(device.status)) {
+            pinMaterials.set(device.status, new THREE.SpriteMaterial({
+              map:markerTexture(D.STATUS[device.status].color), transparent:true, depthWrite:false
+            }));
+          }
+          const pin = new THREE.Sprite(pinMaterials.get(device.status));
+          const x = L * ((device.km - t.start) / (t.end - t.start) - .5);
+          pin.position.set(x, 1.2, device.direction === '南向' ? 6.8 : -6.8);
+          pin.scale.set(.85, .85, 1);
+          pin.userData = {kind:'device', code:device.code, name:device.name};
+          this.regEquip(key, pin);
+          this.pickables.push(pin);
+          this.tunnelFocus.set(device.code, x);
+        }
+      }
       // 现有模型为单洞双车道，两条车道的车流都朝出口行驶。
       const roadY = deck.position.y + deckThickness / 2;
       this.tunnelInteriorPath = TwinTraffic.straightPath(L / 2, roadY + .012);
@@ -964,19 +994,20 @@
     }
     setLayer(key, on) {
       this.layers[key] = on;
+      this.fallbackEl?.querySelectorAll('[data-map-layer="' + key + '"]').forEach(node => { node.style.display = on ? '' : 'none'; });
       if (key === 'events' && this.eventGroup) this.eventGroup.visible = on;
       else if (key === 'tasks' && this.taskGroup) this.taskGroup.visible = on;
       else if (this.markerGroups && this.markerGroups[key]) this.markerGroups[key].visible = on;
       this.applyStatusFilter();
     }
-    setStatusFilter(st) { this.statusFilterChoice = st; this.applyStatusFilter(); }
+    setStatusFilter(st) { this.statusFilterChoice = st; this.locatedMarker = null; this.applyStatusFilter(); }
     applyStatusFilter() {
       if (!this.markerGroups) return;
       const f = this.statusFilterChoice || (this.routeLandscape.visible ? 'attention' : 'all');
       this.statusFilter = f;
       Object.values(this.markerGroups).forEach(g => g.children.forEach(spr => {
         const status = D.byCode[spr.userData.code]?.status;
-        spr.visible = f === 'all' || (f === 'attention' ? status === 'warn' || status === 'offline' : status === f);
+        spr.visible = spr === this.locatedMarker || f === 'all' || (f === 'attention' ? status === 'warn' || status === 'offline' : status === f);
       }));
     }
     setView(v) {
@@ -1036,8 +1067,9 @@
       if (this.fallbackEl) return;
       const dev = D.byCode[code];
       if (dev && this.mode === 'macro') {
-        const x = KM2X(dev.km);
-        this.targetGoal.set(x, 8, centerZ(x)); this.goal.r = 70; this.goal.phi = 0.9;
+        this.locatedMarker = this.deviceMarkers.get(code) || this.addDeviceMarker(dev);
+        this.applyStatusFilter();
+        this.targetGoal.copy(this.locatedMarker.position); this.goal.r = 42; this.goal.phi = 0.9;
         this.lastInteract = performance.now();
       } else if (this.mode === 'tunnel') {
         const x = this.tunnelFocus?.get(code);
@@ -1052,6 +1084,30 @@
           this.lastInteract = performance.now();
         }
       }
+    }
+    focusObject(node) {
+      node.getWorldPosition(this.targetGoal);
+      if (this.mode === 'tunnel') {
+        const {x, y, z} = this.targetGoal;
+        // Keep the camera inside the bore, looking from the carriageway towards the asset.
+        const dx = x > 0 ? -12 : 12, dy = .4 - y, dz = -z;
+        const r = Math.hypot(dx, dy, dz);
+        Object.assign(this.goal, {r, theta:Math.atan2(dx, dz), phi:Math.acos(dy / r)});
+      } else {
+        Object.assign(this.goal, {r:65, phi:.95});
+      }
+      this.lastInteract = performance.now();
+    }
+    focusFallback(code) {
+      const node = this.fallbackEl?.querySelector('[data-location="' + CSS.escape(code) + '"]');
+      if (!node) return;
+      this.fallbackEl.querySelector('[data-located]')?.removeAttribute('data-located');
+      node.setAttribute('data-located','');
+      const svg = node.ownerSVGElement;
+      if (!svg) { node.scrollIntoView({block:'nearest'}); return; }
+      const point = node.tagName === 'g' ? node.querySelector('circle') : node;
+      const width = this.fallbackEl.clientWidth / 3, height = this.fallbackEl.clientHeight / 3;
+      svg.setAttribute('viewBox', [point.cx.baseVal.value - width/2, point.cy.baseVal.value - height/2, width, height].join(' '));
     }
     focusEvent(id) {
       if (this.fallbackEl) return;
@@ -1164,7 +1220,7 @@
         const devices = D.devices.filter(d => tunnel ? D.tunnelOf(d.km)?.id === tunnel.id : room ? d.place === room.name : section && D.sectionOf(d.km).id === section.id);
         this.fallbackEl.className = 'asset-model-fallback';
         this.fallbackEl.innerHTML = `<h3>${(tunnel || room || section)?.name || '当前场景'} · 设备档案</h3><p>当前浏览器无法显示三维模型，可按设备编码查看档案。</p>
-          ${devices.map(d => `<button type="button" data-asset="${d.code}">${d.code} · ${d.name} · ${d.kmText}</button>`).join('')}`;
+          ${devices.map(d => `<button type="button" data-map-layer="${d.cat}" data-location="${d.code}" data-asset="${d.code}">${d.code} · ${d.name} · ${d.kmText}</button>`).join('')}`;
         this.fallbackEl.onclick = e => { const b = e.target.closest('[data-asset]'); if (b) this.opts.onSelect?.({kind:'device', code:b.dataset.asset}); };
         return;
       }
@@ -1172,7 +1228,7 @@
       note.style.cssText = 'position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:8;background:rgba(8,26,51,.9);border:1px solid #f59e0b;color:#ffd28a;font-size:11px;padding:4px 10px;border-radius:6px';
       note.textContent = '当前环境不支持 WebGL，已切换二维视图';
       this.fallbackEl.appendChild(note);
-      Twin.map2D(this.fallbackEl, this.opts);
+      Twin.map2D(this.fallbackEl, {...this.opts, inventory:true});
     }
   }
 
@@ -1203,19 +1259,22 @@
       svg += `<rect x="${x - 3.5}" y="${y + 8}" width="7" height="7" fill="#64748b" rx="1"/><text x="${x}" y="${y + 30}" text-anchor="middle" font-size="9" fill="#7e95b8">${r.name.replace('机房', '')}</text>`;
     });
     for (let km = 0; km <= 58; km += 10) svg += `<text x="${X(km)}" y="${H - 8}" text-anchor="middle" font-size="9" fill="#5a7ba6">${D.kmText(km)}</text>`;
-    const sample = D.devices.filter((d, i) => D.HERO[d.code] || i % 16 === 0);
+    const sample = opts.inventory ? D.devices : D.devices.filter((d, i) => D.HERO[d.code] || i % 16 === 0);
     sample.forEach(d => {
       const x = X(d.km), y = Y(d.km) + (d.direction === '南向' ? 6 : -6);
       const col = d.status === 'offline' ? '#94a3b8' : d.status === 'warn' ? '#f59e0b' : D.CATS[d.cat].color;
-      svg += `<circle class="m2d-pt" data-code="${d.code}" cx="${x}" cy="${y}" r="${D.HERO[d.code] ? 4 : 2.4}" fill="${col}" stroke="#060f22" stroke-width="1" style="cursor:pointer"/>`;
+      svg += `<circle class="m2d-pt" data-code="${d.code}" data-map-layer="${d.cat}" data-location="${d.code}" cx="${x}" cy="${y}" r="${D.HERO[d.code] ? 4 : 2.4}" fill="${col}" stroke="#060f22" stroke-width="1" style="cursor:pointer"/>`;
     });
     D.events.filter(D.isOpenMajor).forEach((e, i) => {
       const x = X(e.km), y = Y(e.km);
-      svg += `<g class="m2d-ev" data-id="${e.id}" style="cursor:pointer">
+      svg += `<g class="m2d-ev" data-id="${e.id}" data-map-layer="events" data-location="${e.id}" style="cursor:pointer">
         <circle cx="${x}" cy="${y}" r="12" fill="none" stroke="#ef4444" stroke-width="1.5" opacity=".8"><animate attributeName="r" values="7;16" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0" dur="1.6s" repeatCount="indefinite"/></circle>
         <circle cx="${x}" cy="${y}" r="5.5" fill="#ef4444"/>
         <text x="${x}" y="${y - 24 - i * 14}" text-anchor="middle" font-size="10" fill="#ff9d9d">⚠ ${e.name}</text></g>`;
     });
+    if (opts.inventory) for (const t of D.tasks) {
+      svg += `<circle data-map-layer="tasks" data-location="${t.id}" cx="${X(t.km)}" cy="${Y(t.km)-8}" r="4" fill="#ac86fd"/>`;
+    }
     svg += '</svg>';
     const wrap = document.createElement('div');
     wrap.style.cssText = 'position:relative;width:100%;height:' + H + 'px;background:#0a1c38;border-radius:7px;overflow:hidden';

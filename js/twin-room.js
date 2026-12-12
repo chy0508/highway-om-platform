@@ -377,8 +377,10 @@
       floorPlaque(model.labels, '冷通道 ' + (i + 1), 3.7, z, 4.1);
     }
     hotAisles.forEach((z, i) => floorPlaque(model.labels, '热通道 ' + (i + 1), 3.7, z, 4.1, '#8a5b44'));
+    const cabinets = group(rackRows, '设备机柜');
+    twin.equipGroups.racks = cabinets;
     for (const rack of racks) {
-      const stand = group(rackRows, '机柜 ' + rack.id);
+      const stand = group(cabinets, '机柜 ' + rack.id);
       stand.position.set(rack.x, 0, rack.z);
       stand.rotation.y = rack.yaw;
       const occupancy = rack.slots.length ? rack.slots.length + ' 台设备' : '空柜';
@@ -463,14 +465,23 @@
     for (const z of [-11.2, -2.92, 5.22, 11.86]) {
       for (const x of [-20.9, 5.2]) {
         box(light, rail, .98, .09, .31, x, 3.27, z, false);
-        twin.roomStrips.push(box(light, lightMaterial, .81, .053, .21, x, 3.20, z, false));
+        const fixture = box(light, lightMaterial, .81, .053, .21, x, 3.20, z, false);
+        twin.roomStrips.push(fixture);
+        const code = room.id + '-LT-' + twin.roomStrips.length;
+        fixture.name = '顶棚照明 ' + twin.roomStrips.length;
+        pick(fixture, {kind:'schematic', code, name:fixture.name});
+        model.equipment.set(code, fixture);
       }
     }
     const smokeShape = new T.CylinderGeometry(.16, .19, .082, 16);
-    for (const x of [-13.8, -2.15, 17.6]) {
+    for (const [index, x] of [-13.8, -2.15, 17.6].entries()) {
       const head = new T.Mesh(smokeShape, white);
       head.position.set(x, 3.34, -12.8);
       monitor.add(head);
+      const code = room.id + '-SM-' + (index + 1);
+      head.name = '感烟探测器';
+      pick(head, {kind:'schematic', code, name:head.name});
+      model.equipment.set(code, head);
     }
     box(monitor, blue, 29.4, .016, .055, -7.1, .025, 12.73, false);
 
@@ -942,7 +953,7 @@
     if (!node) return false;
     if (model.view.level !== 'room') select(twin, 'room');
     const { x, z } = node.position;
-    move(twin, { x, y: 1.31, z, r: 8.1, theta: .30, phi: 1.23 }, false);
+    move(twin, { x, y: node.position.y || 1.31, z, r: 8.1, theta: .30, phi: 1.23 }, false);
     return true;
   }
 
