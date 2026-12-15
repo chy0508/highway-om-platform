@@ -286,7 +286,10 @@
     destroy(){closeSceneMenus?.abort();window.CorridorTwin.close();},
     render(el, params) {
       const corridor = RegionalMetrics.corridors.find(r => r.ref === params.corridor);
-      const routeParams = corridor ? {corridor:corridor.ref} : {};
+      const order=window.MaintenanceOrders?.cases.find(c=>c.id===params.order && c.ref===corridor?.ref);
+      const desk=['group','region','field'].includes(params.desk)?params.desk:'group';
+      const origin=(order || desk!=='group')?{...(order?{order:order.id}:{}),desk,...(params.center?{center:params.center}:{}),...(params.ref?{ref:params.ref}:{}),tab:params.tab==='closed'?'closed':'open'}:{};
+      const routeParams = corridor ? {corridor:corridor.ref,...origin} : {};
       if (corridor && params.asset){
         document.body.classList.add('gis-screen-mode');
         CorridorTwin.render(el,params);
@@ -322,6 +325,7 @@
       const sceneToolbar = `<div class="gis-toolbar${screen ? ' gis-scene-overlay' : ''}" role="group" aria-label="孪生场景工具栏">
           <div class="btn-group" id="gis-mode">${modes.map(modeControl).join('')}</div>
           ${sceneFields}
+          ${order?`<a class="mw-scene-back" href="${U.esc(MaintenanceWorkspace.link(desk,{id:order.id,center:origin.center||MaintenanceOrders.centerOf(order.ref),ref:origin.ref||'',tab:origin.tab}))}">‹ 返回工单</a>`:''}
         </div>`;
       const heading = screen ? '' : `<header class="gis-heading">
         <div class="page-title">数字孪生一张图 · ${bridgeView ? '桥隧孪生' : mode === 'macro' ? '路线全景' : '设备孪生'} ${U.demoBadge()}</div>

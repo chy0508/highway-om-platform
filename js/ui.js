@@ -100,8 +100,8 @@
       <nav class="drive-top-nav" aria-label="驾驶舱业务导航">${primaryNav.map(item => {
         const target = moduleHref(item.key);
         return `<a href="${target}" data-module="${item.key}">${icon(item.icon, 14)}${item.name}</a>`;
-      }).join('')}</nav>
-      <div class="drive-actions"><button class="drive-toggle" type="button"></button></div>
+      }).join('')}</nav><nav class="drive-top-nav mw-desk-nav" hidden aria-label="工作台导航"></nav>
+      <div class="drive-actions"><select id="workspace-switch" aria-label="切换工作台"><option value="dashboard">集团监管</option><option value="operations">区域运维</option><option value="field">现场作业</option></select><button class="drive-toggle" type="button"></button></div>
     </header>
     <button type="button" class="drive-nav-mask" aria-label="关闭业务导航"></button>`;
   }
@@ -175,6 +175,26 @@
   function render() {
     Pages[current.page]?.destroy?.();
     current = parseHash();
+    const workPage=['supervision','operations','field'].includes(current.page);
+    document.body.classList.toggle('maintenance-mode',workPage);
+    const switcher=document.getElementById('workspace-switch');
+    if(['dashboard','supervision'].includes(current.page))switcher.value='dashboard';
+    else if(workPage)switcher.value=current.page;
+    const regionDesk=current.page==='operations' || current.page==='field'?current.page:
+      current.page==='gis'?({region:'operations',field:'field'})[current.params.desk]:null;
+    const deskNav=document.querySelector('.mw-desk-nav');
+    document.querySelector('.drive-top-nav:not(.mw-desk-nav)').hidden=!!regionDesk;
+    deskNav.hidden=!regionDesk;
+    if(regionDesk){
+      switcher.value=regionDesk;
+      const center=Object.hasOwn(MaintenanceOrders.centers,current.params.center)?current.params.center:'west';
+      const roads=MaintenanceOrders.centers[center].roads;
+      const corridor=roads.includes(current.params.corridor)?current.params.corridor:roads.includes(current.params.ref)?current.params.ref:roads[0];
+      const filter={center,...(roads.includes(current.params.ref)?{ref:current.params.ref}:{})};
+      const gisParams={...filter,corridor,mode:'macro',desk:regionDesk==='field'?'field':'region'};
+      deskNav.innerHTML=`<a href="${moduleHref(regionDesk,filter)}" aria-current="${workPage?'page':'false'}">${icon('task',14)}${regionDesk==='field'?'我的工单':'区域工单'}</a><a href="${moduleHref('gis',gisParams)}" aria-current="${current.page==='gis'?'page':'false'}">${icon('map',14)}数字孪生一张图</a>`;
+    }
+    document.querySelector('.drive-brand h1 span').textContent='· '+(regionDesk==='field'?'现场作业':regionDesk==='operations'?'区域运维':current.page==='supervision'?'集团监管':'综合驾驶舱');
     D.syncTaskReviews();
     document.body.classList.toggle('drive-mode', current.page === 'dashboard');
     document.body.classList.remove('drive-nav-open', 'gis-screen-mode');
@@ -643,6 +663,10 @@
     };
   }
   function initTopbar() {
+    document.getElementById('workspace-switch').onchange=e=>{
+      const center=current.params.center;
+      go(e.target.value, e.target.value!=='dashboard' && Object.hasOwn(MaintenanceOrders.centers,center)?{center}:{});
+    };
     document.getElementById('alarm-btn').addEventListener('click', openCurrentAlarms);
     window.addEventListener('storage', ev => {
       if (ev.key !== null && !ev.key.startsWith(readPrefix)) return;

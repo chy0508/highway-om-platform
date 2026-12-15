@@ -1,0 +1,33 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const model = require('../js/maintenance-orders');
+const id='DEMO-002', now=new Date('2026-12-14T10:00:00Z');
+const send=(order,role,action,extra)=>model.update(id,order,{role,action,center:'west',revision:order.revision,note:'核实照明回路',...extra},now);
+test('an event passes between the owning center and crew, preserving rejected and accepted repairs',()=>{
+  const start=model.initial()[id];
+  const assigned=send(start,'region','dispatch',{eta:'2026-12-14T12:00:00Z'});
+  let order=send(assigned,'field','accept');
+  order=send(order,'field','feedback');
+  order=send(order,'field','submit');
+  order=send(order,'region','return');
+  order=send(order,'field','submit');
+  order=send(order,'region','approve');
+  assert.equal(order.stage,'closed');
+  assert.equal(order.history.length,8);
+  assert.equal(order.revision,7);
+  assert.equal(start.stage,'open');
+  assert.equal(assigned.crew,model.centers.west.crew);
+  assert.throws(()=>send(order,'field','submit'));
+});
+test('record updates enforce assignment, stage, revision and valid evidence',()=>{
+  const order=model.initial()[id];
+  assert.throws(()=>send(order,'group','dispatch'));
+  assert.throws(()=>send(order,'region','dispatch',{center:'east'}));
+  assert.throws(()=>send(order,'region','dispatch',{eta:'yesterday'}));
+  assert.throws(()=>send(order,'field','accept'));
+  const assigned=send(order,'region','dispatch',{eta:'2026-12-14T14:00:00Z'});
+  assert.throws(()=>send(assigned,'field','accept',{revision:0}));
+  const active=send(assigned,'field','accept');
+  assert.throws(()=>send(active,'field','submit',{note:''}));
+  assert.throws(()=>send(active,'field','feedback',{photo:'invalid'}));
+});

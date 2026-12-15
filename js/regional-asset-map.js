@@ -179,9 +179,11 @@
         ['点位',d.native?d.native.place+' '+d.native.kmText:d.point.map(n=>n.toFixed(5)+'°').join('，')],['数据来源',d.source+' '+(source?.name||'')],
         ['资产来源',d.origin],['状态来源',d.report?'导入状态快照':'内置演示记录'],['状态快照',d.report?DB.fmtTime(new Date(d.report.time),'full'):DB.fmtTime(DB.NOW,'full')],
         ...(d.native?[['台账最近通信',DB.fmtTime(d.native.lastComm,'full')]]:[])];
+      const relatedOrders=MaintenanceOrders.cases.filter(c=>c.id===d.event?.record || (!d.report && c.event && d.events?.some(e=>e.id===c.event)));
       const pane=drawer(d.name,`<header><i class="ra-${d.status}">${names[d.status]}</i><button data-back>‹ 返回设备分布</button></header>
         <h3>当前故障 · ${faults.length}</h3>${faults.map(f=>`<article><strong>${esc(f.title)}</strong> ${esc(f.level||'')}<p>${esc(f.description||'来源未提供说明')}</p><small>${[f.time,f.progress,f.id].filter(Boolean).map(esc).join(' · ')}</small></article>`).join('')||'<p>当前无活动故障。</p>'}
         ${!d.report && d.events?.length?`<h3>关联处置事件</h3>${d.events.map(e=>`<article><strong>${esc(e.name)}</strong><p>${esc(e.summary)}</p><small>${esc(e.id)} · ${esc(e.status)}</small></article>`).join('')}`:''}
+        ${relatedOrders.map(c=>`<a class="btn" href="${MaintenanceWorkspace.detailLink(c.id)}">跟踪处置 · ${MaintenanceOrders.stages[MaintenanceWorkspace.stage(c.id)]} ›</a>`).join('')}
         <dl>${values.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
         ${d.native?'<button data-native>查看原始设备档案 ›</button>':''}${d.twin?`<a class="btn" href="${CorridorAssets.href(d.ref,d.id)}">查看三维工点 ›</a>`:''}`);
       pane.querySelector('[data-back]').onclick=goBack;
@@ -211,6 +213,12 @@
       };
     }
     return {scope(id){ref=id;site='';cat='';sync();},setFilter,browse,back,feed,
+      selection:()=>({site,cat,filter}),
+      restore(value){
+        site=ledger.sites.get(value.site)?.ref===ref?value.site:'';
+        cat=site && Object.hasOwn(DB.CATS,value.cat)?value.cat:'';
+        setFilter(value.filter);
+      },
       refitSite(){if(!site||!rows.length)return false;fit(rows,13);return true;},
       destroy(){disposed=true;cancelAnimationFrame(frame);map.off('moveend',move);pins.remove();leaders.remove();}};
   }

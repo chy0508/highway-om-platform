@@ -16,6 +16,14 @@
     {ref:'G60',title:'配电回路异常',location:[120.31,30.20],status:'已派单',record:'DEMO-002'},
     {ref:'G15',title:'机房 UPS 告警',location:[121.04,28.34],status:'待复核',record:'DEMO-003'}
   ];
+  // Keep the captured alarm on the equipment record; its work order can progress independently.
+  for(const incident of incidents){
+    const sampleStatus=incident.status;
+    Object.defineProperty(incident,'status',{enumerable:true,get(){
+      const stage=window.MaintenanceWorkspace?.stage(incident.record);
+      return window.MaintenanceOrders?.stages[stage]||sampleStatus;
+    }});
+  }
   function distribute(number, weights) {
     const sum=weights.reduce((a,b)=>a+b,0);
     const exact=weights.map(w=>number*w/sum);
@@ -40,7 +48,17 @@
     return [d.getMonth()+1,d.getDate()].map(v=>String(v).padStart(2,'0')).join('-');
   }
   function report(days,ref,assetStats) {
-    const roads=corridors.map(r=>({...r,...assetStats?.get(r.ref)}));
+    const roads=corridors.map(r=>{
+      const queue=r.queue.slice();
+      const bucket={open:0,assigned:1,active:1,review:2};
+      for(const c of window.MaintenanceOrders?.cases||[]){
+        if(c.ref!==r.ref)continue;
+        const stage=window.MaintenanceWorkspace?.stage(c.id)||c.stage;
+        queue[bucket[c.stage]]--;
+        if(stage!=='closed')queue[bucket[stage]]++;
+      }
+      return {...r,...assetStats?.get(r.ref),queue};
+    });
     const scope=ref?roads.filter(r=>r.ref===ref):roads;
     const sum=(list,fn)=>list.reduce((s,x)=>s+fn(x),0);
     const km=sum(scope,r=>r.km);
@@ -72,7 +90,7 @@
     });
     const alarm=sum(scope,r=>r.alarm||0);
     const base={km,count,offline,alarm,fault:offline+alarm,rate,inventory,daily,operations,active,days,ref,dates:[dateLabel(days-1),dateLabel(0)],
-      aged:Math.round(count*.042),alerts:incidents.filter(e=>!ref||ref===e.ref),queue:[0,1,2].map(i=>sum(scope,r=>r.queue[i])),
+      aged:Math.round(count*.042),alerts:incidents.filter(e=>(!ref||ref===e.ref) && window.MaintenanceWorkspace?.stage(e.record)!=='closed'),queue:[0,1,2].map(i=>sum(scope,r=>r.queue[i])),
       planned:sum(daily,d=>d.scheduled),missed:sum(daily,d=>d.missed)};
     return base;
   }

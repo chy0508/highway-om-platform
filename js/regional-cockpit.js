@@ -4,6 +4,7 @@
   const demoHref=U.moduleHref('dashboard',{scope:'demo'});
   const sourceUrl='https://www.openstreetmap.org/copyright';
   const periods=[7,30];
+  let previous;
   function kpiGraphic(metric){
     const values=metric.rows.map(([,value])=>value);
     const highest=Math.max(1,...values);
@@ -22,7 +23,8 @@
     return `<span class="rg-mini-columns">${values.map(v=>`<i style="height:${100*v/highest}%"></i>`).join('')}</span>`;
   }
   function render(el) {
-    let topic='device', chartGroup=0, days=30, ref='', streets=false, compare=['G60','G25','G15'];
+    let {topic='device',chartGroup=0,days=30,compare=['G60','G25','G15']}=previous||{};
+    let ref='',streets=false;
     let data,charts, explorer,assetStats,roads=[],drawFrame;
     el.innerHTML=`<main class="rg-cockpit" data-boards="on" data-mobile="left" aria-label="集团高速机电运维综合驾驶舱">
       <div class="rg-map" aria-label="浙江高速公路交互地图"></div>
@@ -35,7 +37,7 @@
           <section class="rg-routes rg-glass"><header class="rg-pane-heading"><h3>线路故障分布</h3><span class="rg-risk-key"><i></i>告警<i></i>离线</span></header><div class="rg-route-list"></div></section>
         </aside>
         <section class="rg-map-window" aria-label="路网视野"><div class="rg-map-head"><div class="rg-scope rg-glass"><select aria-label="按线路筛选指标"><option value="">浙江高速路网</option></select><a class="rg-enter" hidden>进入孪生 ›</a></div>
-          <button type="button" class="rg-layer rg-glass" data-action="layer" aria-label="切换街道底图" aria-pressed="false" title="切换底图">${U.icon('map',14)} <span>地形</span></button></div>
+          <button type="button" class="rg-layer rg-glass" data-action="layer" aria-label="切换街道底图" aria-pressed="false" title="切换底图">${U.icon('map',14)} <span>地形</span></button><a class="mw-risk-link" href="#/supervision"></a></div>
           <div class="rg-map-bearing"><span class="rg-north" aria-label="正北">N<i></i></span><span class="rg-scale" aria-label="地图比例尺"></span></div>
           <div class="rg-map-actions rg-glass"><button type="button" data-action="home" aria-label="复位地图" title="全网视野">⌖</button><button type="button" data-action="in" aria-label="放大地图">＋</button><button type="button" data-action="out" aria-label="缩小地图">−</button></div>
           <div class="rg-legend rg-glass"><button type="button" data-action="back" aria-label="返回上一级地图" hidden>‹</button><button type="button" data-action="browse" disabled>设备分布</button><select class="ra-filter" aria-label="地图设备状态" disabled><option value="all">全部状态</option><option value="fault">仅看故障</option><option value="alarm">在线告警</option><option value="offline">离线</option><option value="online">在线正常</option></select></div>
@@ -86,6 +88,9 @@
     function draw(){
       root.dataset.topic=topic;
       data=M.report(days,ref,assetStats);
+      const riskLink=$('.mw-risk-link');
+      riskLink.href=MaintenanceWorkspace.link('group',ref?{ref}:{});
+      riskLink.textContent='重点事件 · '+MaintenanceWorkspace.active(ref).length+' 起 ›';
       const {list,byRef}=C.catalog(data);
       charts=list;
       const [ ,topicName,icon]=C.topics.find(([id])=>id===topic);
@@ -161,7 +166,13 @@
     }
     boards(U.cockpitPanelState().lists??true);U.bindBoardToggle(boards);
     draw();
+    window.addEventListener('maintenance-change',draw);
+    const syncOrders=()=>MaintenanceWorkspace.refresh().catch(()=>{});
+    window.addEventListener('focus',syncOrders);
+    const orderTimer=setInterval(syncOrders,15000);
+    syncOrders();
     const map=window.PublicRoadMap.mount($('.rg-map'),{
+      previousView:previous?.map,
       onOpen:id=>{location.hash=CorridorAssets.href(id);},
       onInventory(ledger){assetStats=ledger.statsByRoute();draw();},
       onMapScope(state){
@@ -183,6 +194,7 @@
       explorer.setFilter(filter);explorer.browse();
     }
     const actions={
+      tracked:()=>{location.hash=MaintenanceWorkspace.link('group',ref?{ref}:{});},
       routes:routeList,browse:()=>explorer?.browse(),back:()=>explorer?.back(),mix:()=>browseScope('all'),
       faults:()=>browseScope('fault'),online:()=>detail('online'),
       compare:choosePeers,source,home:map.reset,in:()=>map.scale(1.25),out:()=>map.scale(.8),reload:U.render,
@@ -209,7 +221,14 @@
     $('.rg-analysis-group').onchange=e=>{chartGroup=Number(e.target.value);draw();};
     scopeSelect.onchange=()=>scopeSelect.value?map.select(scopeSelect.value):map.reset();
     $('.rg-period').onchange=e=>{days=Number(e.target.value);draw();};
+    $('.rg-period').value=String(days);
+    if(previous?.streets)actions.layer();
+    if(previous?.panel)showPanel(previous.panel);
     return ()=>{
+      previous={topic,chartGroup,days,compare,streets,panel:root.dataset.mobile,map:map.view()||previous?.map};
+      clearInterval(orderTimer);
+      window.removeEventListener('focus',syncOrders);
+      window.removeEventListener('maintenance-change',draw);
       window.removeEventListener('resize',updateLayout);
       window.removeEventListener('focus',updateLayout);
       resize.disconnect();cancelAnimationFrame(drawFrame);map.destroy();

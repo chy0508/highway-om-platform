@@ -52,7 +52,7 @@
         rank('用电折算碳排放','tCO₂',1,carbon,'周期用电量按样例因子 0.52 kgCO₂/kWh 折算为吨。')
       ];
       case 'safety': return [
-        rank('未闭环重大告警','起',0,r=>M.incidents.filter(e=>e.ref===r.ref).length,'按线路统计尚未闭环的重大告警样例。',true),
+        rank('未闭环重大告警','起',0,r=>M.incidents.filter(e=>e.ref===r.ref && window.MaintenanceWorkspace?.stage(e.record)!=='closed').length,'按线路统计尚未闭环的重大告警样例。',true),
         rank('新增告警总数','起',0,r=>total(r,'newCount'),'所选周期内新增告警合计。'),
         trend('每日闭环告警','起',0,d=>d.closed,'按日汇总闭环告警，右侧显示末日值。'),
         rank('未完成巡检','项',0,r=>total(r,'missed'),'所选周期内应巡未完成的任务数。')
@@ -163,7 +163,7 @@
         card('折算碳排放','tCO₂',charts.carbon.value,dayRows(d=>d.energy*.52/1000),{trend:true,precision:1,caption:'用电折算',note:charts.carbon.note})
       ];
       case 'safety': return [
-        card('未闭环重大告警','起',r.alerts.length,roadRows(road=>r.alerts.filter(a=>a.ref===road.ref).length),{snapshot:true,caption:'当前待闭环'}),
+        card('未闭环重大告警','起',r.alerts.length,roadRows(road=>r.alerts.filter(a=>a.ref===road.ref).length),{action:'tracked',snapshot:true,caption:'查看处置进展'}),
         daily('新增告警','起','newCount'),daily('已闭环告警','起','closed'),daily('未完成巡检','项','missed')
       ];
       case 'service': return [

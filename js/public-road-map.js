@@ -103,6 +103,12 @@
         });
         callbacks.onReady(data.features.map(f => f.properties),ledger,explorer);
         reset();
+        const saved=callbacks.previousView;
+        if(saved){
+          select(saved.ref,false);
+          explorer.restore(saved.selection);
+          map.setView(saved.center,saved.zoom,{animate:false});
+        }
       } catch (error) {
         if (!destroyed){console.error(error);callbacks.onError();}
       }
@@ -126,6 +132,7 @@
     load();
     return {
       select, reset,
+      view:()=>explorer?{ref:active,center:map.getCenter(),zoom:map.getZoom(),selection:explorer.selection()}:null,
       scale: factor => map.setZoom(map.getZoom() + (factor > 1 ? .75 : -.75)),
       setStreets: enabled => enabled ? streets.addTo(map) : streets.remove(),
       destroy() {destroyed = true; explorer?.destroy(); abort.abort(); resize.disconnect(); map.remove();}
