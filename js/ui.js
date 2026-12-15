@@ -491,7 +491,7 @@
       <div class="flex ai-center wrap" style="margin-bottom:10px">
         ${statusTag(dev.status, true)} ${catTag(dev.cat)} <span class="tag plain">${dev.importance}</span>
         <span class="spacer" style="flex:1"></span>
-        <button class="btn sm" onclick="UI.go('gis',{focus:'${code}'})">${icon('map', 13)} 孪生定位</button>
+        <button class="btn sm" data-locate-asset>${icon('map', 13)} 孪生定位</button>
         <button class="btn sm" onclick="UI.go('topology',{focus:'${code}'})">${icon('topo', 13)} 拓扑关系</button>
         ${code === 'CAM-057' ? `<button class="btn sm" onclick="UI.go('camera-renewal',{from:'device',focus:'${code}'})">同杆修换测算</button>` : ''}
         ${code === 'L-CIR-03' || dev.zone === 'Z-03' ? `<button class="btn sm" onclick="UI.go('light')">照明策略与节能核算</button>` : ''}
@@ -559,6 +559,21 @@
         <span class="k">质量状态</span><span class="v">${src && src.status === '正常' ? '<span class="tag ok">正常</span>' : src && src.status === '延迟' ? '<span class="tag warn">同步延迟</span>' : '<span class="tag err">部分中断</span>'}</span>
       </div>`;
     const body = openDrawer(dev.name + ' <span class="mono small muted">' + dev.code + '</span>', html, true);
+    body.querySelector('[data-locate-asset]').onclick = () => {
+      const source = parseHash(), target = {display:'screen', focus:code};
+      if (source.page === 'gis') {
+        for (const key of ['corridor','environment','desk','center','ref','order','tab']) {
+          if (source.params[key]) target[key] = source.params[key];
+        }
+      }
+      const bore = D.tunnelOf(dev.km);
+      if (bore && dev.cat !== 'room' && !dev.place?.includes('机房')) {
+        Object.assign(target,{mode:'tunnel',scene:bore.id});
+      }
+      closeDrawer();
+      if (location.hash === routeHash('gis',target)) render();
+      else go('gis',target);
+    };
     // 趋势图
     const tpl = paramTemplate(dev);
     function drawRange(r) {

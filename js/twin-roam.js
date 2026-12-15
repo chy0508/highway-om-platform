@@ -56,12 +56,6 @@
       step(4400, pose(34, 2, 0, 60, -.32, 1.15)),
       step(4200, pose(98, 2, 0, 63, .11, 1.12))
     ],
-    tunnel: [
-      step(3900, pose(-62, -.7, 0, 26, -1.44, 1.51)),
-      step(4500, pose(-20, -.7, 0, 25, -1.48, 1.52)),
-      step(4400, pose(21, -.6, 0, 25, -1.52, 1.51)),
-      step(4400, pose(69, -.4, 0, 26, -1.45, 1.49))
-    ],
     room: [
       step(3500, pose(-10, 1.5, -7.05, 10.8, -1.23, 1.39)),
       step(4200, pose(-4.3, 1.5, 1.15, 11.9, -.82, 1.26)),
@@ -125,10 +119,25 @@
   }
 
   Object.defineProperty(prototype, 'tourState', {
-    get() { return tours.get(this)?.state || 'idle'; }
+    get() { return this.drive?.active ? (this.drive.playing ? 'playing' : 'paused') : tours.get(this)?.state || 'idle'; }
   });
 
+  prototype.openBore = function (play) {
+    if (!this.boreLayout || !supportsCamera(this)) return false;
+    this.drive ??= TunnelInterior.create(this, this.boreLayout);
+    if (this.drive.active) this.drive.play(play);
+    else {
+      this.beforeDriveAuto = this.autoRotate;
+      this.autoRotate = false;
+      this.el.classList.add('is-driving');
+      this.opts.onDriveOpen?.();
+      this.drive.enter(play, this.opts.onDriveFrame);
+    }
+    return true;
+  };
+
   prototype.startTour = function (onState) {
+    if (this.boreLayout) return this.openBore(true);
     if (!supportsCamera(this) || !routes[this.mode]) return false;
     if (this.roomModel && this.roomModel.view.level !== 'room') this.setRoomView('room');
     const existing = tours.get(this);
@@ -167,6 +176,7 @@
   };
 
   prototype.pauseTour = function () {
+    if (this.drive?.active) { this.drive.play(false); return true; }
     const tour = tours.get(this);
     if (tour?.state !== 'playing') return false;
     tour.state = 'paused';
@@ -175,9 +185,18 @@
     return true;
   };
 
-  prototype.stopTour = function () { return finishTour(this, true); };
+  prototype.stopTour = function () {
+    if (!this.drive?.active) return finishTour(this, true);
+    this.drive.leave();
+    this.autoRotate = this.beforeDriveAuto;
+    this.lastInteract = performance.now();
+    this.el.classList.remove('is-driving');
+    this.opts.onDriveClose?.();
+    return true;
+  };
 
   prototype.setPresetView = function (name) {
+    if (name === 'close' && this.boreLayout) return this.openBore(false);
     if (!supportsCamera(this)) {
       if (name === 'overview' || name === 'top') this.fallbackMap?.resetView();
       return false;
@@ -202,6 +221,7 @@
   for (const method of ['setView', 'resetView', 'focus', 'focusEvent']) {
     const previous = prototype[method];
     prototype[method] = function (...args) {
+      if (this.boreLayout && method === 'setView' && args[0] === 'inside') return this.openBore(false);
       this.stopTour();
       return previous.apply(this, args);
     };
@@ -209,6 +229,7 @@
 
   const destroy = prototype.destroy;
   prototype.destroy = function () {
+    if (this.drive?.active) this.stopTour();
     finishTour(this, false, false);
     return destroy.call(this);
   };

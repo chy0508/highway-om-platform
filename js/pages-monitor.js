@@ -302,7 +302,7 @@
       }
       const bridgeView = params.view !== 'workbench' && (['bridge', 'songlan'].includes(params.view) || params.scope);
       const bridgeScene = params.mode === 'bridge' || feature?.id === 'bridge';
-      const screen = (bridgeScene || params.display === 'screen' || Boolean(corridor)) && !bridgeView;
+      const screen = (bridgeScene || params.display === 'screen' || Boolean(corridor || params.focus)) && !bridgeView;
       if (screen) document.body.classList.add('gis-screen-mode');
       const modes = [['macro', 'map', '路线全景'], ['road', 'road', '路段孪生'], ['tunnel', 'cube', '隧道孪生'], ['bridge', 'road', '桥梁孪生'], ['room', 'db', '机房孪生']];
       const objects = {road:Twin.ROAD_SCENES, tunnel:D.TUNNELS, room:D.ROOMS};
@@ -442,6 +442,7 @@
                 </div>
                 <div class="room-layer-summary" data-room-summary hidden></div>
               </nav>` : ''}
+              ${mode === 'tunnel' ? TunnelDriveUI.markup : ''}
               <div class="twin-legend" id="twin-legend"></div>
               <div class="gis-route-context" hidden></div>
               <div class="twin-tip"></div>
@@ -502,6 +503,25 @@
       const roomTools = box.querySelector('#room-view-tools');
       const insideButton = el.querySelector('#hud-inside');
       const overlayButtons = Array.from(box.querySelectorAll('[data-gis-overlay]'));
+      const driveUI = mode === 'tunnel' && TunnelDriveUI.mount(box.querySelector('.bore-drive'),
+        () => twin, showInfo, () => info.classList.remove('show'), reflectTour);
+      let savedOverlays;
+      function onDriveOpen() {
+        if (screen) {
+          const state = U.cockpitPanelState();
+          savedOverlays = {lists:state.lists, controls:state.controls, environment:state.environment};
+          Object.assign(state, {lists:false, controls:false, environment:false}); syncOverlays();
+        }
+        info.classList.remove('show');
+        driveUI.open();
+      }
+      function onDriveClose() {
+        driveUI.close();
+        if (savedOverlays) {
+          Object.assign(U.cockpitPanelState(), savedOverlays); savedOverlays = null;
+          if (box.isConnected) syncOverlays();
+        }
+      }
       const settingsPanel = el.querySelector('#gis-scene-settings');
       const tourPlay = settingsPanel?.querySelector('#gis-tour-play');
       const tourStop = settingsPanel?.querySelector('#gis-tour-stop');
@@ -557,6 +577,10 @@
         });
       }
       function reflectTour(state = 'idle') {
+        if (mode === 'tunnel') {
+          insideButton.textContent = state === 'playing' ? '暂停驾驶' : state === 'paused' ? '继续驾驶' : '驾驶漫游';
+          insideButton.classList.toggle('on', state !== 'idle');
+        }
         if (!tourPlay) return;
         const label = state === 'playing' ? '暂停漫游' : state === 'paused' ? '继续漫游' : '播放默认漫游';
         tourPlay.innerHTML = (state === 'playing' ? '' : U.icon('play', 13)) + ' ' + label;
@@ -789,9 +813,23 @@
       });
       function showInfo(sel) {
         let html = '';
+        sel = twin?.boreLayout?.byCode.get(sel.code) || sel;
         const road = mode === 'road' ? currentRoad() : null;
         const fault = road?.cameraFault;
-        if (sel.kind?.startsWith('room-')) {
+        if (sel.kind === 'tunnel-component') {
+          const dev = sel.native && D.byCode[sel.code];
+          const warning = dev?.alarms?.find(a => a.status === 'active')?.desc ||
+            (sel.status === 'offline' ? '设备心跳中断，等待现场核查。' : sel.status === 'warn' ? '设备反馈异常，等待现场核查。' : '');
+          const esc = U.esc;
+          html = `<button type="button" class="hud-btn twin-info-close" data-twin-info-dismiss aria-label="关闭设备详情">×</button>
+            <h4>${U.statusTag(sel.status)} ${esc(sel.name)}</h4>
+            <div class="row"><span>构件编号</span><b class="mono">${esc(sel.code)}</b></div>
+            <div class="row"><span>安装桩号</span><b>${esc(sel.detail)} · ${esc(sel.segment)}</b></div>
+            <div class="row"><span>所在位置</span><b>${esc(twin.boreLayout.t.name)} · ${sel.side === 0 ? '中央' : sel.side > 0 ? '右侧' : '左侧'}</b></div>
+            ${warning ? '<p class="bore-fault">'+esc(warning)+'</p>' : ''}
+            <small class="bore-basis">${esc(sel.basis)}</small>
+            ${dev ? '<div class="acts"><button class="hud-btn" data-bore-asset>设备档案</button>'+D.events.filter(e=>e.affected.includes(sel.code)).map(e=>'<button class="hud-btn" data-bore-event="'+esc(e.id)+'">关联事件</button>').join('')+'</div>' : ''}`;
+        } else if (sel.kind?.startsWith('room-')) {
           html = roomInfo(sel);
         } else if (sel.kind === 'schematic') {
           html = `<h4>${sel.name || '场景对象'}</h4><div class="row">结构构件 · 该对象尚未关联设备档案</div>`;
@@ -876,9 +914,13 @@
           html = '<button type="button" class="hud-btn twin-info-close" data-twin-info-dismiss aria-label="关闭设备详情">×</button>' + html;
         }
         info.innerHTML = html;
+        const assetButton = info.querySelector('[data-bore-asset]');
+        if (assetButton) assetButton.onclick = () => U.openDevice(sel.code);
+        info.querySelectorAll('[data-bore-event]').forEach(b => { b.onclick = () => U.openEvent(b.dataset.boreEvent); });
         info.classList.add('show');
       }
       function onSelect(sel) {
+        if (twin?.drive?.active && sel.kind === 'tunnel-component') twin.drive.inspect(sel);
         if (sel.kind === 'feature-node') { U.go('gis', {...routeParams,view:'node', node:sel.code, display:'screen'}); return; }
         if (sel.kind === 'tunnel') { drill('tunnel', sel.code); return; }
         if (sel.kind === 'roadsec') { drill('road', sel.code); return; }
@@ -949,8 +991,14 @@
           setSwitchState(control, on);
           if (control.hasAttribute('role')) control.setAttribute('aria-checked', String(on));
         }
+        if (twin.drive?.active) driveUI.refreshFaults();
       }
       function locateRow(row) {
+        if (row.kind === 'tunnel-component' && !twin.fallbackEl && twin.openBore(false)) {
+          twin.drive.inspect(row); showInfo(row);
+          if (compactQuery?.matches) toggleOverlay('lists', false);
+          return;
+        }
         twin.stopTour?.();
         setAuto(false);
         if (twin.fallbackEl) {
@@ -1104,7 +1152,8 @@
       }
       function syncNearView() {
         insideButton.style.display = mode === 'macro' && (!terrain || twin?.fallbackEl) ? 'none' : '';
-        const text = mode === 'tunnel' ? '洞内视角' : mode === 'macro' ? '洞口视角' : '贴近视角';
+        const text = mode === 'tunnel' ? '驾驶漫游' : mode === 'macro' ? '洞口视角' : '贴近视角';
+        insideButton.disabled = mode === 'tunnel' && (!twin || !!twin.fallbackEl);
         insideButton.innerHTML = U.icon('play', 13) + ' ' + text;
       }
       function showPortal(id, immediate = false) {
@@ -1169,6 +1218,7 @@
           if (twin) { twin.destroy(); twin = null; }
           twin = new Twin.Twin(box, {
             mode, sceneKey, onSelect, terrain, onRoomView,
+            onDriveOpen, onDriveClose, onDriveFrame: driveUI?.frame,
             onTelemetry: (s, h) => renderTelemetry(s, h),
             time: el.querySelector('#ctl-time .seg.on').dataset.t,
             focus: sceneFocus() || null
@@ -1206,11 +1256,13 @@
           }
           if (focusCode) {
             const d = D.byCode[focusCode];
-            if (mode === 'road' && currentRoad()?.cameraFault?.code === focusCode) showInfo({ kind: 'device', code: focusCode });
+            const component = twin.boreLayout?.byCode.get(focusCode);
+            if (component) locateRow(component);
+            else if (mode === 'road' && currentRoad()?.cameraFault?.code === focusCode) showInfo({ kind: 'device', code: focusCode });
             else if (d && !twin.roomModel?.slots.has(d.code)) showInfo({ kind: 'device', code: d.code });
             else if (mode === 'tunnel' && sceneKey === 'QL' && params.focus === 'Z-03')
               showInfo({ kind: 'zone', code: 'Z-03', name: 'Z-03 照明分区' });
-          }
+          } else if (mode === 'tunnel' && params.drive === '1') twin.startTour();
         }, 30);
       }
       function rebuild() {
@@ -1264,7 +1316,9 @@
         if (!screen || !selectPreset('top')) twin?.topView();
       });
       insideButton.addEventListener('click', () => {
-        if (mode === 'macro') showPortal();
+        if (mode === 'tunnel') {
+          if (twin.drive?.playing) twin.pauseTour(); else { info.classList.remove('show'); twin.startTour(); }
+        } else if (mode === 'macro') showPortal();
         else if (!screen || !selectPreset('close')) twin?.insideView();
       });
       function reflectAuto(on) {

@@ -20,7 +20,7 @@
     if (mode === 'macro' || twin.fallbackEl) {
       const devices = mode === 'macro' ? D.devices : Array.from(twin.fallbackEl.querySelectorAll('[data-asset]'), b => D.byCode[b.dataset.asset]).filter(Boolean);
       for (const [cat, meta] of Object.entries(D.CATS)) {
-        const rows = devices.filter(d => d.cat === cat).map(deviceRow);
+        const rows = devices.filter(d => d.cat === cat && !twin.boreLayout?.byCode.has(d.code)).map(deviceRow);
         if (rows.length) group(cat, meta.name, meta.color).push(...rows);
       }
       if (mode === 'macro') {
@@ -30,7 +30,7 @@
     } else {
       for (const [key, root] of Object.entries(twin.equipGroups)) {
         const cat = D.CATS[key.replace(/^asset-/, '')];
-        const name = mode === 'room' ? ({cam:'动环与监控', fan:'精密空调', power:'供配电与网络'}[key] || localNames[key]) : localNames[key];
+        const name = mode === 'room' ? ({cam:'动环与监控', fan:'精密空调', power:'供配电与网络'}[key] || localNames[key]) : (mode === 'tunnel' && TunnelLayout.layerNames[key]) || localNames[key];
         const rows = group(key, cat && key.startsWith('asset-') ? cat.name + '点位' : name, colors[key] || cat?.color);
         if (mode === 'room') {
           const model = twin.roomModel;
@@ -49,7 +49,7 @@
           const seen = new Set();
           root.traverse(node => {
             const {kind, code, name} = node.userData;
-            if (!kind || !code || seen.has(code)) return;
+            if (!kind || !code || seen.has(code) || twin.boreLayout?.byCode.has(code)) return;
             seen.add(code);
             const dev = kind === 'device' && D.byCode[code];
             rows.push(entry(kind, code, name, dev?.kmText, dev?.status, node));
@@ -57,7 +57,12 @@
         }
       }
     }
-    return [...layers.values()];
+    if (twin.boreLayout) {
+      for (const record of twin.boreLayout.records) {
+        group(record.group, TunnelLayout.layerNames[record.group] || localNames[record.group], colors[record.group]).push(record);
+      }
+    }
+    return [...layers.values()].filter(layer => layer.rows.length);
   }
 
   function mount(host, layers, {isVisible, toggle, locate}) {
@@ -89,7 +94,7 @@
         if (!open) { body.replaceChildren(); return; }
         body.innerHTML = matches.slice(0, limit).map((row, index) => {
           const status = D.STATUS[row.status];
-          return '<button type="button" class="gis-device-row" data-row="' + index + '" data-focus="' + U.esc(row.code) + '" aria-pressed="' + (row === selected) + '"><span>' + U.esc(row.name || row.code) + '</span><small>' + U.esc([row.code, row.detail, status?.name].filter(Boolean).join(' · ')) + '</small></button>';
+          return '<button type="button" class="gis-device-row" data-status="' + U.esc(row.status || '') + '" data-row="' + index + '" data-focus="' + U.esc(row.code) + '" aria-pressed="' + (row === selected) + '"><span>' + U.esc(row.name || row.code) + '</span><small>' + U.esc([row.code, row.detail, status?.name].filter(Boolean).join(' · ')) + '</small></button>';
         }).join('') + (matches.length > limit ? '<button type="button" class="gis-layer-more">显示更多（余 ' + (matches.length-limit) + '）</button>' : matches.length ? '' : '<p class="gis-layer-empty">暂无记录</p>');
       }
       expand.onclick = () => { open = !open; draw(); };
@@ -103,7 +108,7 @@
         selected = row; b.setAttribute('aria-pressed', 'true'); locate(row);
       };
       lists.push(query => {
-        matches = layer.rows.filter(r => !query || [r.code,r.name,r.detail].join(' ').toLowerCase().includes(query));
+        matches = layer.rows.filter(r => !query || [r.code,r.name,r.detail,r.segment,D.STATUS[r.status]?.name].join(' ').toLowerCase().includes(query));
         if (query) { beforeSearch ??= open; open = true; }
         else if (beforeSearch !== undefined) { open = beforeSearch; beforeSearch = undefined; }
         section.hidden = Boolean(query && !matches.length);

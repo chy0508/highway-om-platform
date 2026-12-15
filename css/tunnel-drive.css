@@ -1,0 +1,44 @@
+.bore-drive {
+  position:absolute; z-index:9; bottom:16px; left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:18px; max-width:calc(100% - 24px); box-sizing:border-box;
+  padding:12px 16px; border:1px solid #395968; border-radius:8px;
+  background:rgba(8,24,36,.95); color:#e0ebee; box-shadow:0 5px 24px #09182055;
+}
+.bore-drive[hidden] {display:none}
+.bore-ahead {position:absolute; bottom:calc(100% + 7px); left:0; max-width:100%; padding:5px 11px; border:1px solid #a9763b; border-radius:4px; background:#32291ff2; color:#ffdb9e; font-size:12px}
+.bore-target {--accent:#79e7dd; position:absolute; z-index:5; box-sizing:border-box; pointer-events:none; border:2px solid var(--accent); border-radius:3px; box-shadow:0 0 0 1px #071017,0 0 14px #09192d55,inset 0 0 12px #0b203233}
+.bore-target b {position:absolute; left:50%; bottom:calc(100% + 11px); transform:translateX(-50%); padding:5px 9px; white-space:nowrap; border:1px solid var(--accent); border-radius:3px; color:var(--accent); background:#10202cf7; font:600 13px/1.45 "Microsoft YaHei",sans-serif}
+.bore-target b::after {content:""; position:absolute; left:50%; top:100%; border-left:1px solid var(--accent); height:12px}
+.bore-target[data-status=warn] {--accent:#ffbd49; background:#ffaf2210}
+.bore-target[data-status=offline] {--accent:#ff7182; background:#f34b7210}
+.bore-actions [data-landmark] {width:89px}
+#twin-box:has(.bore-drive) #hud-inside {border-color:#359895; color:#d1fff7; background:#124447}
+.bore-readout {display:grid; grid-template-columns:auto auto; align-items:baseline; column-gap:8px; white-space:nowrap}
+.bore-readout span {grid-column:1/-1; color:#a6bac7; font-size:11px}
+.bore-readout strong {font:600 22px/1.3 Consolas,monospace; color:#f2feff}
+.bore-readout b {color:#71dcd5; font-size:12px}
+.bore-track {min-width:210px; flex:1}
+.bore-track nav,.bore-actions {display:flex; align-items:center; gap:5px}
+.bore-track nav {justify-content:space-between}
+.bore-track input {width:100%; display:block; accent-color:#51d2c7; margin:4px 0 0}
+.bore-drive button,.bore-drive select {font:inherit; font-size:12px; white-space:nowrap; color:#d3e2eb; cursor:pointer}
+.bore-track button {padding:2px 3px; border:0; background:none}
+.bore-track button[aria-current=true] {color:#79e7df; text-decoration:underline; text-underline-offset:3px}
+.bore-actions :is(button,select) {padding:7px 9px; background:#152d3c; border:1px solid #395466; border-radius:4px}
+.bore-actions [data-play] {min-width:58px; color:#a4fff5; border-color:#347674}
+.bore-actions [data-fault] {color:#ffcc80}
+.bore-actions button:disabled {opacity:.45; cursor:default}
+.is-driving :is(.twin-legend,.gis-route-context) {display:none}
+.gis-device-row:is([data-status=offline],[data-status=warn]) {border-inline-start:3px solid #f27883}
+.gis-device-row[data-status=warn] {border-inline-start-color:#e6a445}
+.twin-info .bore-fault {margin:7px 0; color:#ffd192}
+.twin-info .bore-basis {display:block; margin-top:7px; font-size:11px; color:#acc5d2}
+@media(max-width:960px) {
+  .bore-drive {display:grid; width:min(520px,calc(100% - 20px)); grid-template-columns:auto 1fr; gap:5px 12px; padding:8px 10px; bottom:6px}
+  .bore-track {min-width:0}.bore-actions {grid-column:1/-1; justify-content:space-between}.bore-readout strong {font-size:17px}
+  .is-driving .twin-info.show {bottom:105px}
+}
+@media(max-width:470px) {
+  .bore-actions {flex-wrap:wrap;justify-content:start}.bore-actions :is(button,select) {padding:5px}
+  .bore-track button {font-size:11px}.bore-target b {font-size:11px}
+}
