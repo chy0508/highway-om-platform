@@ -27,12 +27,18 @@
 .bore-actions :is(button,select) {padding:7px 9px; background:#152d3c; border:1px solid #395466; border-radius:4px}
 .bore-actions [data-play] {min-width:58px; color:#a4fff5; border-color:#347674}
 .bore-actions [data-fault] {color:#ffcc80}
+.bore-actions [data-fault-count] {display:inline-block; min-width:32px; margin-left:3px; font-variant-numeric:tabular-nums; font-weight:600}
+.twin-info .bore-affected {display:grid; gap:4px; color:#c5d8eb}
+.bore-affected select {width:100%; padding:5px 6px; border:1px solid #446076; border-radius:4px; background:#132e44; color:#e1efff; font:inherit; cursor:pointer}
 .bore-actions button:disabled {opacity:.45; cursor:default}
 .is-driving :is(.twin-legend,.gis-route-context) {display:none}
 .gis-device-row:is([data-status=offline],[data-status=warn]) {border-inline-start:3px solid #f27883}
 .gis-device-row[data-status=warn] {border-inline-start-color:#e6a445}
 .twin-info .bore-fault {margin:7px 0; color:#ffd192}
 .twin-info .bore-basis {display:block; margin-top:7px; font-size:11px; color:#acc5d2}
+@media(max-width:1500px) {
+  .is-driving .twin-info.show {bottom:96px}
+}
 @media(max-width:960px) {
   .bore-drive {display:grid; width:min(520px,calc(100% - 20px)); grid-template-columns:auto 1fr; gap:5px 12px; padding:8px 10px; bottom:6px}
   .bore-track {min-width:0}.bore-actions {grid-column:1/-1; justify-content:space-between}.bore-readout strong {font-size:17px}
@@ -40,5 +46,6 @@
 }
 @media(max-width:470px) {
   .bore-actions {flex-wrap:wrap;justify-content:start}.bore-actions :is(button,select) {padding:5px}
+  .is-driving .twin-info.show {bottom:145px}
   .bore-track button {font-size:11px}.bore-target b {font-size:11px}
 }

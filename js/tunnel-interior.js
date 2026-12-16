@@ -169,7 +169,7 @@
           stamp(cylinder,mat(0x768690,true),m,y,z,.79,4.25,.79,0,0,PI/2,r);
           for(const dx of [-2.14,2.14]){
             stamp(cylinder,mat(0x151e24),m+dx,y,z,.75,.06,.75,0,0,PI/2,r);
-            stamp(ring,mat(0xc4ccca,true),m+dx,y,z,.76,.76,.76,0,PI/2,0,r);
+            stamp(ring,mat(r.status==='online'?0xc4ccca:0xffa838,true),m+dx,y,z,.76,.76,.76,0,PI/2,0,r);
             const rotor=new T.InstancedMesh(unit,mat(0xa9b6b4,true),7);
             rotor.position.set(m+dx+Math.sign(dx)*.07,y,curve(m)+z);
             const blade=new T.Object3D();
@@ -188,6 +188,7 @@
           break;
         case 'lane':
           y=5.52;z=s*1.92;box(m,y,z,.22,.86,.9,0x1c242a,r);support(r,m,6.43,z,.065,1.22,.065);
+          if(r.status==='offline')break;
           panel(r,'lane','↓','','#0c171a','#52ff92',m-.13,y,z,.78,.77,-PI/2);
           panel(r,'lane-reverse','×','','#1e1518','#ff5354',m+.13,y,z,.78,.77,PI/2);break;
         case 'signal':
@@ -438,7 +439,7 @@
     }
     let inspecting=null;
     function seek(m,rec=null){distance=T.MathUtils.clamp(m,driveStart,driveEnd);inspecting=rec;endNotified=false;lastHud=-Infinity;}
-    return {layout,get active(){return active;},get playing(){return playing;},get distance(){return distance;},get speed(){return speed;},set speed(v){speed=v;},
+    return {layout,get active(){return active;},get playing(){return playing;},get distance(){return distance;},get inspected(){return inspecting;},get speed(){return speed;},set speed(v){speed=v;},
       enter(play,callback){onFrame=callback;active=true;playing=play;if(endNotified)seek(driveStart);frame();},
       play(on){if(on&&endNotified)seek(driveStart);playing=on;if(on)inspecting=null;frame();},
       seek(m){seek(m);frame();},inspect(rec){

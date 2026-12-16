@@ -1,11 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {create, types} = require('../js/tunnel-layout');
+const {create, types, faultStops} = require('../js/tunnel-layout');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const context = {window:{}};
 vm.runInNewContext(fs.readFileSync(require.resolve('../js/data'), 'utf8'), context);
-const {TUNNELS, devices, byCode} = context.window.DB;
+const {TUNNELS, devices, byCode, events} = context.window.DB;
 
 for (const tunnel of TUNNELS) test(tunnel.name + ' 构件桩号与布设', () => {
   const layout = create(tunnel, devices);
@@ -33,7 +33,26 @@ for (const tunnel of TUNNELS) test(tunnel.name + ' 构件桩号与布设', () =>
   }
   const phones = points('phone').filter(m => m >= 0 && m <= tunnel.length);
   assert.ok(phones[0]>=200); checkInterval(phones,200);
-  assert.ok(layout.records.some(r => r.status!=='online'));
+});
+
+for(const tunnel of TUNNELS) test(tunnel.name+' 漫游异常按里程和关联事件定位',()=>{
+  const {records}=create(tunnel,devices,events);
+  const stops=faultStops(records,{});
+  const affected=stops.flat();
+  assert.equal(stops.length,tunnel.id==='QL'?8:6);
+  assert.equal(new Set(affected).size,records.filter(r=>r.status!=='online').length);
+  assert.ok(stops.every((stop,i)=>!i || stops[i-1][0].m<stop[0].m));
+  assert.ok(stops[0][0].m<0 && stops.at(-1)[0].segment==='出口段');
+  assert.ok(affected.every(r=>r.native || r.fault));
+  assert.ok(faultStops(records,{env:false}).flat().every(r=>r.group!=='env'));
+  const hidden=Object.fromEntries(affected.map(r=>[r.group,false]));
+  assert.equal(faultStops(records,hidden).length,0);
+  if(tunnel.id==='QL'){
+    assert.equal(stops.find(group=>group[0].code==='CAM-01').length,4);
+    assert.equal(stops.find(group=>group[0].code==='LMP-03-01').length,18);
+    const resolved=events.map(e=>e.id==='EV-1123-02'?{...e,status:'已恢复'}:e);
+    assert.ok(faultStops(create(tunnel,devices,resolved).records,{}).flat().every(r=>r.type!=='lamp'));
+  }
 });
 
 for(const tunnel of TUNNELS) test(tunnel.name+' 洞口、监控、通风及火灾探测覆盖',()=>{

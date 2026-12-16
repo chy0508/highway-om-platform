@@ -128,7 +128,7 @@
       this.el = el; this.opts = opts || {};
       this.mode = this.opts.mode === 'road' ? 'road' : this.opts.mode === 'tunnel' ? 'tunnel' : this.opts.mode === 'room' ? 'room' : (this.opts.mode === 'bim' ? 'tunnel' : 'macro');
       this.sceneKey = this.opts.sceneKey || (this.mode === 'tunnel' ? 'QL' : this.mode === 'room' ? 'MR-01' : 'RS-QL');
-      if(this.mode==='tunnel')this.boreLayout=TunnelLayout.create(D.TUNNELS.find(t=>t.id===this.sceneKey)||D.TUNNELS[0],D.devices);
+      if(this.mode==='tunnel')this.boreLayout=TunnelLayout.create(D.TUNNELS.find(t=>t.id===this.sceneKey)||D.TUNNELS[0],D.devices,D.events);
       this.time = this.opts.time || (this.mode === 'macro' ? 'day' : 'night');
       this.dead = false;
       this.layers = { monitor: true, comm: true, toll: true, power: true, tunnel: true, room: true, events: true, tasks: true };
@@ -689,7 +689,8 @@
         const grp = new THREE.Group();
         const body = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 6, 16, 1, true), new THREE.MeshStandardMaterial({ color: 0x3a6a9c, roughness: 0.5, side: THREE.DoubleSide }));
         body.rotation.z = Math.PI / 2; grp.add(body);
-        const ring1 = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.18, 8, 20), new THREE.MeshBasicMaterial({ color: 0x4fd8f0 }));
+        const ringColor = record && record.status !== 'online' ? D.STATUS[record.status].color : 0x4fd8f0;
+        const ring1 = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.18, 8, 20), new THREE.MeshBasicMaterial({ color: ringColor }));
         ring1.rotation.y = Math.PI / 2; ring1.position.x = 3; grp.add(ring1);
         const ring2 = ring1.clone(); ring2.position.x = -3; grp.add(ring2);
         const blades = new THREE.Group();
@@ -787,7 +788,7 @@
                 }
               }else{
                 part(height-.2,-r.side,.72,.42,.42,0xc3d5dd);
-                part(height-.43,-r.side,.41,.22,.36,0x26586a);
+                part(height-.43,-r.side,.41,.22,.36,r.status==='online'?0x26586a:D.STATUS[r.status].color);
               }
             }
             fixture.position.set(x,-4.3,z);

@@ -31,7 +31,36 @@
     lamp:'按四段亮度需求布置基本与加强照明；示范灯距以米计，工程取值需光度计算。',
     fan:'优先采用设备台账桩号；其余为示范机位，工程取值需通风计算。'
   };
-  function create(t,devices){
+  // Only unregistered scene fixtures receive sample faults. Keep asset telemetry authoritative.
+  function addSampleFaults(records,length){
+    function mark(type,position,status,reason){
+      const candidates=records.filter(r=>r.type===type && !r.native);
+      if(!candidates.length)return;
+      const closest=candidates.reduce((a,b)=>Math.abs(a.m-position)<=Math.abs(b.m-position)?a:b);
+      closest.status=status;
+      closest.fault=reason;
+    }
+    mark('luminance',-75,'warn','洞外亮度读数已连续 10 分钟未更新。');
+    mark('phone',205,'offline','紧急电话分机离线，呼叫测试未接通。');
+    mark('videoFire',length*.22,'warn','探测器画面受遮挡，烟火识别置信度偏低。');
+    mark('fan',length*.65,'warn','风机运行振动超过设定上限。');
+    mark('vi',length*.8,'warn','接收光强偏低，能见度读数不稳定。');
+    mark('lane',length,'offline','出口车道指示器供电中断，显示屏熄灭。');
+  }
+
+  // Multiple affected devices in one incident share a stop, with individual positions retained.
+  function faultStops(records,equip){
+    const stops=new Map();
+    for(const r of records){
+      if(r.status==='online'||equip[r.group]===false)continue;
+      const key=r.eventId||r.code;
+      if(!stops.has(key))stops.set(key,[]);
+      stops.get(key).push(r);
+    }
+    return [...stops.values()];
+  }
+
+  function create(t,devices,events=[]){
     const length=t.length, start=Math.round(t.start*1000);
     const segments=[{name:'入口段',from:0,to:90,pitch:4},{name:'过渡段',from:90,to:240,pitch:6},
       {name:'中间段',from:240,to:length-60,pitch:10},{name:'出口段',from:length-60,to:length,pitch:5}];
@@ -43,7 +72,7 @@
     function add(type,m,side=1,device=null,extra={}){
       const n=counts[type]=(counts[type]||0)+1;
       const code=device?.code||t.id+'-'+type.toUpperCase()+'-'+String(n).padStart(3,'0');
-      const status=device?.status||(type==='phone'&&n===3?'offline':'online');
+      const status=device?.status||'online';
       const metadata={kind:'tunnel-component',type,group:types[type][1],name:types[type][0],code,m,side,
         detail:station(m),segment:m<0||m>length?'洞外引道':section(m).name,status,native:!!device,
         basis:device?'样例设备台账桩号':(rules[type]||'项目样例点位'),...extra};
@@ -170,8 +199,16 @@
       add('videoFire',from+7,-1,null,{area:station(from)+'—'+station(to)});
     }
     records.sort((a,b)=>a.m-b.m);
+    addSampleFaults(records,length);
+    for(const r of records){
+      if(!r.native || r.status==='online')continue;
+      const linked=events.filter(e=>e.affected.includes(r.code));
+      const open=linked.find(e=>!e.status.includes('已恢复'));
+      if(open)r.eventId=open.id;
+      else if(linked.length && r.type==='lamp')r.status='online';
+    }
     return {t,length,driveStart,driveEnd,roadMargin,records,byCode:new Map(records.map(r=>[r.code,r])),segments,station,section};
   }
-  const api={create,types,layerNames,rules};
+  const api={create,types,layerNames,rules,faultStops};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.TunnelLayout=api;
 })(globalThis);

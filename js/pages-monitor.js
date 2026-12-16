@@ -818,7 +818,8 @@
         const fault = road?.cameraFault;
         if (sel.kind === 'tunnel-component') {
           const dev = sel.native && D.byCode[sel.code];
-          const warning = dev?.alarms?.find(a => a.status === 'active')?.desc ||
+          const affected = twin?.drive?.active ? driveUI.groupFor(sel) : [];
+          const warning = sel.status==='online' ? '' : sel.fault || dev?.alarms?.find(a => a.status === 'active')?.desc ||
             (sel.status === 'offline' ? '设备心跳中断，等待现场核查。' : sel.status === 'warn' ? '设备反馈异常，等待现场核查。' : '');
           const esc = U.esc;
           html = `<button type="button" class="hud-btn twin-info-close" data-twin-info-dismiss aria-label="关闭设备详情">×</button>
@@ -830,6 +831,10 @@
             ${sel.ventZone ? '<div class="row"><span>通风分段</span><b>'+esc(sel.ventZone)+'</b></div>' : ''}
             ${sel.area ? '<div class="row"><span>报警区段</span><b>'+esc(sel.area)+'</b></div>' : ''}
             ${warning ? '<p class="bore-fault">'+esc(warning)+'</p>' : ''}
+            ${affected.length>1 ? `<label class="bore-affected">同一事件 · ${affected.length} 台
+              <select data-bore-affected aria-label="定位同一事件的异常设备">
+                ${affected.map(r=>`<option value="${esc(r.code)}" ${r===sel?'selected':''}>${esc(r.code)} · ${esc(r.detail)}</option>`).join('')}
+              </select></label>` : ''}
             <small class="bore-basis">${esc(sel.basis)}</small>
             ${dev ? '<div class="acts"><button class="hud-btn" data-bore-asset>设备档案</button>'+D.events.filter(e=>e.affected.includes(sel.code)).map(e=>'<button class="hud-btn" data-bore-event="'+esc(e.id)+'">关联事件</button>').join('')+'</div>' : ''}`;
         } else if (sel.kind?.startsWith('room-')) {
@@ -917,6 +922,8 @@
           html = '<button type="button" class="hud-btn twin-info-close" data-twin-info-dismiss aria-label="关闭设备详情">×</button>' + html;
         }
         info.innerHTML = html;
+        const affectedSelect = info.querySelector('[data-bore-affected]');
+        if (affectedSelect) affectedSelect.onchange = () => locateRow(twin.boreLayout.byCode.get(affectedSelect.value));
         const assetButton = info.querySelector('[data-bore-asset]');
         if (assetButton) assetButton.onclick = () => U.openDevice(sel.code);
         info.querySelectorAll('[data-bore-event]').forEach(b => { b.onclick = () => U.openEvent(b.dataset.boreEvent); });
