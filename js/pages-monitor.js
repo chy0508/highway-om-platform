@@ -826,6 +826,9 @@
             <div class="row"><span>构件编号</span><b class="mono">${esc(sel.code)}</b></div>
             <div class="row"><span>安装桩号</span><b>${esc(sel.detail)} · ${esc(sel.segment)}</b></div>
             <div class="row"><span>所在位置</span><b>${esc(twin.boreLayout.t.name)} · ${sel.side === 0 ? '中央' : sel.side > 0 ? '右侧' : '左侧'}</b></div>
+            ${sel.bankName ? '<div class="row"><span>所属机组</span><b>'+esc(sel.bankName)+'</b></div>' : ''}
+            ${sel.ventZone ? '<div class="row"><span>通风分段</span><b>'+esc(sel.ventZone)+'</b></div>' : ''}
+            ${sel.area ? '<div class="row"><span>报警区段</span><b>'+esc(sel.area)+'</b></div>' : ''}
             ${warning ? '<p class="bore-fault">'+esc(warning)+'</p>' : ''}
             <small class="bore-basis">${esc(sel.basis)}</small>
             ${dev ? '<div class="acts"><button class="hud-btn" data-bore-asset>设备档案</button>'+D.events.filter(e=>e.affected.includes(sel.code)).map(e=>'<button class="hud-btn" data-bore-event="'+esc(e.id)+'">关联事件</button>').join('')+'</div>' : ''}`;

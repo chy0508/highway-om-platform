@@ -4,7 +4,7 @@
   const markup = `<section class="bore-drive" aria-label="驾驶漫游" hidden>
     <output class="bore-ahead" hidden></output>
     <div class="bore-readout"><span>行驶桩号</span><strong data-station></strong><b data-section></b></div>
-    <div class="bore-track"><nav aria-label="跳至照明分段"></nav><input type="range" min="-18" step="1" aria-label="漫游位置"></div>
+    <div class="bore-track"><nav aria-label="跳至照明分段"></nav><input type="range" step="1" aria-label="漫游位置"></div>
     <div class="bore-actions"><button type="button" data-play></button>
       <select aria-label="漫游车速"><option value="40">40 km/h</option><option value="60" selected>60 km/h</option><option value="80">80 km/h</option></select>
       <select aria-label="定位沿途设备" data-landmark><option value="">沿途设备</option></select>
@@ -59,14 +59,31 @@
     return {
       open() {
         const {layout} = getTwin().drive;
-        range.max = layout.length + 24;
+        range.min = layout.driveStart;
+        range.max = layout.driveEnd;
         const fan=layout.records.find(r=>r.type==='fan' && layout.section(r.m).name==='中间段');
         const shots=[2,layout.segments[1].from+14,fan?fan.m-19:layout.segments[2].from+24,layout.length-30];
         nav.innerHTML = layout.segments.map((s,i) => '<button type="button" data-from="' + s.from + '" data-view="'+shots[i]+'">' + s.name + '</button>').join('');
-        landmark.length=1;
-        for(const type of ['fan','sensor','door','lane','phone','fire','guide','camera']){
-          const record=layout.records.find(r=>r.type===type && r.m>0);
-          if(record)landmark.add(new Option(record.name+' · '+record.detail,record.code));
+        landmark.replaceChildren(new Option('沿途设备',''));
+        const groups = new Map();
+        const examples = new Set();
+        for(const r of layout.records){
+          let label;
+          if(r.outdoor || r.type==='luminance')label='洞口设施';
+          else if(r.type==='camera')label='洞内视频监控';
+          else if(r.type==='fan')label='通风机组';
+          else if(r.group==='env')label='通风环境检测';
+          else if(r.type==='videoFire'||r.type==='smoke')label='火灾探测';
+          else if(r.group==='signals')label='交通指示';
+          else {
+            if(examples.has(r.type))continue;
+            examples.add(r.type);label='其他沿途设施';
+          }
+          if(!groups.has(label)){
+            const group=document.createElement('optgroup');group.label=label;
+            groups.set(label,group);landmark.append(group);
+          }
+          groups.get(label).append(new Option(r.name+' · '+r.detail+' · '+r.code,r.code));
         }
         lastSection = lastState = null;
         speed.value = String(getTwin().drive.speed); refreshFaults(); panel.hidden = false;
@@ -79,7 +96,7 @@
         updateAhead(m);
         if (here !== lastSection) {
           lastSection = here; section.textContent = here;
-          for (const button of nav.children) button.setAttribute('aria-current', String(button.textContent === layout.section(m).name));
+          for (const button of nav.children) button.setAttribute('aria-current', String(button.textContent === here));
         }
         const state = playing ? 'playing' : ended ? 'ended' : 'paused';
         if (state !== lastState) {

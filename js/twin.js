@@ -601,6 +601,7 @@
       const S = this.scene;
       const L = 180;
       const t = D.TUNNELS.find(x => x.id === this.sceneKey) || D.TUNNELS[0];
+      const approachLength = this.boreLayout ? L*this.boreLayout.roadMargin/t.length : 0;
       const chainageX = km => L*((km-t.start)/(t.end-t.start)-.5);
       const qingling = t.id === 'QL';
       const lightingEvent = D.events.find(e => e.id === 'EV-1123-02');
@@ -679,9 +680,11 @@
       });
       // 射流风机
       const fanGrp = new THREE.Group(); S.add(fanGrp); this.equipGroups.fan = fanGrp;
-      for (let i = 0; i < 4; i++) {
-        const fanCode = 'JF-0' + (i + 1);
-        const record = this.boreLayout?.records.filter(r => r.type === 'fan')[i];
+      const fanRecords = this.boreLayout?.records.filter(r => r.type === 'fan');
+      const labelledBanks = new Set();
+      for (let i = 0; i < (fanRecords?.length ?? 4); i++) {
+        const record = fanRecords?.[i];
+        const fanCode = record?.code || 'JF-0' + (i + 1);
         const x = record ? L*(record.m/t.length-.5) : -60 + i * 40;
         const grp = new THREE.Group();
         const body = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 6, 16, 1, true), new THREE.MeshStandardMaterial({ color: 0x3a6a9c, roughness: 0.5, side: THREE.DoubleSide }));
@@ -697,27 +700,30 @@
         }
         grp.add(blades);
         this.spinners.push({ obj: blades, speed: 5 + i * 0.4 });
-        grp.position.set(x, 6.2, i % 2 ? 2.6 : -2.6);
+        grp.position.set(x, 6.2, record ? record.side*2.6 : i % 2 ? 2.6 : -2.6);
         grp.userData = record || (qingling ? { kind: 'fan', code: fanCode, name: '射流风机 ' + fanCode } : { kind: 'schematic', code: t.id + '-' + fanCode, name: '射流风机 ' + (i + 1) });
         this.tunnelFocus.set(grp.userData.code,x);
         fanGrp.add(grp);
         grp.traverse(o => { if (o.isMesh) { o.userData = grp.userData; this.pickables.push(o); } });
-        const fanLabel = this.addLabel(qingling ? fanCode : '射流风机', '#4fd8f0', qingling ? '运行 · 30kW' : '设备模型', x, 10.2, grp.position.z, 3.6);
+        if(record && labelledBanks.has(record.bankName))continue;
+        if(record)labelledBanks.add(record.bankName);
+        const fanLabel = this.addLabel(record?.bankName || (qingling ? fanCode : '射流风机'), '#4fd8f0', record ? '射流风机' : '设备模型', x, 10.2, grp.position.z, 3.6);
         fanGrp.add(fanLabel); fanLabel.userData = grp.userData; this.pickables.push(fanLabel);
       }
       // 按当前隧道的台账状态绘制摄像机，恢复后取消故障标记。
       const camGrp = new THREE.Group(); S.add(camGrp); this.equipGroups.cam = camGrp;
-      const cameras = D.devices.filter(d => d.tunnel === t.name && d.type.includes('摄像机')).slice(0, 4);
+      const cameras = this.boreLayout ? this.boreLayout.records.filter(r => r.type==='camera' && !r.outdoor)
+        : D.devices.filter(d => d.tunnel === t.name && d.type.includes('摄像机')).slice(0, 4);
       cameras.forEach((device, i) => {
-        const x = chainageX(device.km);
+        const x = this.boreLayout ? L*(device.m/t.length-.5) : chainageX(device.km);
         const cam = new THREE.Group();
         const body = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.9, 0.9), new THREE.MeshStandardMaterial({ color: 0x55606e }));
         cam.add(body);
         const lensColor = device.status === 'offline' ? 0xef4444 : device.status === 'warn' ? 0xf59e0b : 0x16a34a;
         const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 0.5, 10), new THREE.MeshBasicMaterial({ color: lensColor }));
         lens.rotation.z = Math.PI / 2; lens.position.x = 1; cam.add(lens);
-        cam.position.set(x, 3.4, -7.6);
-        cam.userData = { kind: 'device', code: device.code, name: device.name + ' ' + device.code + '（' + D.STATUS[device.status].name + '）' };
+        cam.position.set(x, 3.4, (device.side || -1)*7.6);
+        cam.userData = this.boreLayout ? device : { kind: 'device', code: device.code, name: device.name + ' ' + device.code + '（' + D.STATUS[device.status].name + '）' };
         this.tunnelFocus.set(device.code, x);
         camGrp.add(cam);
         cam.traverse(o => { if (o.isMesh) { o.userData = cam.userData; this.pickables.push(o); } });
@@ -740,17 +746,54 @@
         const name = c.name.replace(' ' + c.code, '');
         box.userData = device ? { kind: 'device', code: c.code, name: c.name } : {kind:'schematic', code:t.id + '-' + c.code, name};
         if (device) this.tunnelFocus.set(c.code, c.x);
-        powGrp.add(box); this.pickables.push(box);
+        const equipmentLayer = this.boreLayout?.byCode.get(c.code)?.group || 'power';
+        this.regEquip(equipmentLayer,box); this.pickables.push(box);
         const color = device ? D.STATUS[device.status].color : '#4fd8f0';
         const led = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.25, 1.45), new THREE.MeshBasicMaterial({ color }));
-        led.position.set(c.x, -0.8, 8.6); powGrp.add(led);
+        led.position.set(c.x, -0.8, 8.6); this.regEquip(equipmentLayer,led);
         const cabinetLabel = this.addLabel(device ? c.code : name, color, null, c.x, 1.4, 8.6, 3.2);
-        powGrp.add(cabinetLabel); cabinetLabel.userData = box.userData; this.pickables.push(cabinetLabel);
+        this.regEquip(equipmentLayer,cabinetLabel); cabinetLabel.userData = box.userData; this.pickables.push(cabinetLabel);
       });
       if(this.boreLayout){
         const batches=new Map(), transform=new THREE.Object3D();
+        this.portalFixtures=[];
+        for(const sign of [-1,1]){
+          const approach=new THREE.Mesh(new THREE.BoxGeometry(approachLength,deckThickness,13),deck.material);
+          approach.position.set(sign*(L+approachLength)/2,deck.position.y,0);
+          this.scene.add(approach);this.detailDraftingSurface.push(approach);
+        }
         for(const r of this.boreLayout.records){
           if(this.tunnelFocus.has(r.code))continue;
+          if(r.outdoor){
+            const unit=geometry('portal-fixture-unit',()=>new THREE.BoxGeometry(1,1,1));
+            const fixture=new THREE.Group(),x=L*(r.m/t.length-.5),z=r.side*7.2;
+            const part=(y,offset,w,h,d,color)=>{
+              const mesh=new THREE.Mesh(unit,new THREE.MeshStandardMaterial({color}));
+              mesh.scale.set(w,h,d);mesh.position.set(0,y,offset);mesh.userData=r;
+              fixture.add(mesh);this.pickables.push(mesh);return mesh;
+            };
+            if(r.type==='message'){
+              for(const side of [-1,1])part(3.5,side*7.1,.25,7,.25,0x78909c);
+              part(6.8,0,.38,.24,14.5,0x78909c);part(6.1,0,.42,1.25,8,0x283340);
+              part(6.1,0,.45,.2,6,0xffba42);
+            }else{
+              const height=r.type==='luminance'?2.5:6;
+              part(height/2,0,.18,height,.18,0x88929b);
+              part(height,-r.side*.52,.19,.2,1.18,0x88929b);
+              if(r.type==='signal'){
+                part(height-.6,-r.side, .4,1.8,.67,0x222934);
+                for(const [i,color] of [0x672c32,0x895b29,0x21ff82].entries()){
+                  part(height-i*.53,-r.side,.13,.32,.36,color).position.x=-.22;
+                }
+              }else{
+                part(height-.2,-r.side,.72,.42,.42,0xc3d5dd);
+                part(height-.43,-r.side,.41,.22,.36,0x26586a);
+              }
+            }
+            fixture.position.set(x,-4.3,z);
+            this.portalFixtures.push({fixture,x,z});this.regEquip(r.group,fixture);this.tunnelFocus.set(r.code,x);
+            continue;
+          }
           if(!batches.has(r.group))batches.set(r.group,[]);
           batches.get(r.group).push(r);
         }
@@ -758,8 +801,8 @@
           const mesh=new THREE.InstancedMesh(geometry('bore-symbol',()=>new THREE.BoxGeometry(1,1,1)),new THREE.MeshBasicMaterial(),records.length);
           records.forEach((r,index)=>{
           const x=L*(r.m/t.length-.5);
-          const high=['fan','lane','lamp','message'].includes(r.type);
-          const color=r.status==='offline'?'#e44b69':r.status==='warn'?'#ffb14d':({fire:'#be514a',escape:'#62a898',sos:'#c79848',light:'#f4dfb4'}[r.group]||'#6a959e');
+          const high=['fan','lane','lamp','message','videoFire'].includes(r.type);
+          const color=r.status==='offline'?'#e44b69':r.status==='warn'?'#ffb14d':({fire:'#be514a',escape:'#62a898',sos:'#c79848',light:'#f4dfb4',signals:'#67d3a4',env:'#57b7c7'}[r.group]||'#6a959e');
           transform.scale.set(r.type==='lamp'?.2:.42,r.type==='door'?2.3:.58,.42);
           transform.position.set(x,high?4.7:-1.9,r.side*(r.type==='lane'?2.9:7.6));transform.updateMatrix();
           mesh.setMatrixAt(index,transform.matrix);mesh.setColorAt(index,new THREE.Color(color));
@@ -796,7 +839,7 @@
       }
       // 现有模型为单洞双车道，两条车道的车流都朝出口行驶。
       const roadY = deck.position.y + deckThickness / 2;
-      this.tunnelInteriorPath = TwinTraffic.straightPath(L / 2, roadY + .012);
+      this.tunnelInteriorPath = TwinTraffic.straightPath(L / 2 + approachLength, roadY + .012);
       this.routeTraffic = TwinTraffic.create(S, this.tunnelInteriorPath, 10, {
         lanes: [-2.9, 2.9], scale: 1.22, directionAt: () => 1
       });
@@ -993,6 +1036,15 @@
       if (this.detailLandscape) this.detailLandscape.visible = on;
       if (this.tunnelInteriorPath && on !== wasOn) {
         this.routeTraffic.setPath(on ? this.detailLandscape.trafficPath : this.tunnelInteriorPath);
+        for(const {fixture,x,z} of this.portalFixtures || []){
+          if(on){
+            const matrix=new THREE.Matrix4();
+            this.detailLandscape.trafficPath.trafficMatrix(x,z,1,matrix);
+            matrix.decompose(fixture.position,fixture.quaternion,fixture.scale);
+          }else{
+            fixture.position.set(x,-4.3,z);fixture.rotation.set(0,0,0);
+          }
+        }
       }
       this.detailDraftingSurface.forEach(surface => { surface.visible = !on; });
       if (this.tunnelTitle) {

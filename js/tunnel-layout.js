@@ -5,7 +5,10 @@
     lamp:['照明灯具','light'],fan:['射流风机','fan'],camera:['监控摄像机','cam'],sensor:['CO/VI 检测器','env'],
     wind:['风速风向仪','env'],door:['人行横通道','escape'],guide:['疏散诱导标志','escape'],lane:['车道指示器','signals'],
     message:['可变信息标志','signals'],phone:['紧急电话','sos'],fire:['消防箱','fire'],alarm:['手动报警按钮','fire'],
-    speaker:['隧道广播','sos'],power:['照明配电柜','power']
+    speaker:['隧道广播','sos'],power:['照明配电柜','power'],
+    signal:['入口交通信号灯','signals'],luminance:['亮度检测器','env'],co:['一氧化碳（CO）检测器','env'],
+    vi:['能见度（VI）检测器','env'],no2:['二氧化氮（NO₂）检测器','env'],
+    smoke:['点型感烟探测器','fire'],videoFire:['视频烟火探测器','fire']
   };
   const layerNames={env:'环境检测',escape:'横通道与疏散诱导',signals:'交通指示',sos:'紧急呼叫与广播',fire:'消防设施'};
   const rules={
@@ -15,7 +18,16 @@
     lane:'洞口和洞内车道中心线上方，示范间距不超过 250 m，直线段上限 500 m（7.3.3）。',
     phone:'洞外两端设分机，洞内从入口 205 m 起每 200 m 布点（8.2.1）。',
     speaker:'洞口、横通道及沿线约每 50 m（8.3.2）。',
-    sensor:'按一个纵向通风分段，侧壁设两套组合检测器（5.6.2、5.6.3）。',
+    camera:'按 7.2.5 补设洞外、横通道和沿线监控，洞内本模型按不超过 120 m 补点。',
+    signal:'入口无洞外联络通道，三色交通信号灯设在一个停车视距处（7.3.2）。',
+    luminance:'按 6.8.3 布设，洞外探头看向洞口中心，洞内探头看向前方路面，安装高度 2.5 m。',
+    sensor:'台账组合探头同时监测一氧化碳和能见度。',
+    co:'纵向通风分段侧壁监测 CO 浓度（5.6.2、5.6.3）。',
+    vi:'侧壁光学探头监测能见度，每个纵向通风分段计入两处以上 VI 测点（5.6.2、5.6.3）。',
+    no2:'每个纵向通风分段设两套 NO₂ 检测器（表 5.6.2）。',
+    wind:'按纵向通风分段监测风速风向，测点避开洞口扰流区（5.6.2、5.6.3）。',
+    videoFire:'按 9.2、9.3.6 分区布设图像型火灾探测器，双车道单侧安装，设备底部高于路面 4.5 m。探测覆盖按选型校核。',
+    smoke:'人行横通道门内顶棚的辅助烟感点位，具体数量按空间、气流及探测器保护范围核定。',
     lamp:'按四段亮度需求布置基本与加强照明；示范灯距以米计，工程取值需光度计算。',
     fan:'优先采用设备台账桩号；其余为示范机位，工程取值需通风计算。'
   };
@@ -68,9 +80,97 @@
       if(listed.length)listed.forEach((d,i)=>add(type,metres(d),type==='fan'?(i%2?1:-1):1,d));
       else fractions.forEach((f,i)=>add(type,Math.round(f*length),type==='fan'?(i%2?1:-1):1));
     }
-    add('wind',Math.round(length*.55),-1);
+    const wind = add('wind',Math.round(length*.55),-1);
+    // Keep earlier scene IDs and reuse assets assigned to this bore before filling coverage gaps.
+    const registered=new Set(records.map(r=>r.code));
+    for(const d of native){
+      if(registered.has(d.code)||d.direction==='南向'||!d.place?.includes(t.name)||d.place.includes('机房'))continue;
+      const type={'高清枪型摄像机':'camera','射流风机':'fan','CO/VI检测器':'sensor'}[d.type];
+      if(!type)continue;
+      const m=metres(d);
+      const byCabinet=type==='sensor' && records.some(r=>r.type==='fire' && Math.abs(r.m-m)<2);
+      add(type,m,byCabinet?-1:1,d);
+    }
+    const stoppingSight=75,clearance=5; // Project parameters: level, single-direction two-lane approach.
+    const driveStart=-245,driveEnd=length+150,roadMargin=275;
+    const portal=(type,m,side,name,extra={})=>add(type,m,side,null,{name,outdoor:true,...extra});
+    portal('message',-215,0,'入口可变信息标志',{basis:'入口前 200～300 m 的预告信息发布位置（7.3.5）。'});
+    portal('camera',-120,1,'入口全景云台摄像机',{basis:'洞口外 120 m，观察入口和引道（7.2.5、7.2.6）。'});
+    portal('camera',length+120,-1,'出口全景云台摄像机',{basis:'洞口外 120 m，观察出口和引道（7.2.5、7.2.6）。'});
+    portal('signal',-stoppingSight,1,'入口三色交通信号灯');
+    portal('luminance',-stoppingSight,-1,'洞外亮度检测器 L20');
+    add('luminance',clearance,1,null,{name:'洞内路面亮度检测器'});
+    const localMeter=devices.find(d=>d.type==='洞外亮度检测器'&&d.place?.includes(t.name)&&d.km<t.start);
+    if(localMeter)add('luminance',metres(localMeter),1,localMeter,{outdoor:true,name:localMeter.name,basis:'既有台账的洞口补充亮度测点。'});
+
+    const cameras=records.filter(r=>r.type==='camera'&&!r.outdoor);
+    for(const m of [8,...doors.map(m=>m-4),length-8]){
+      const name=m===8?'入口事件检测摄像机':m===length-8?'出口事件检测摄像机':'横通道监控摄像机';
+      const nearby=cameras.find(r=>Math.abs(r.m-m)<=5);
+      if(nearby)nearby.name=name;
+      else cameras.push(add('camera',m,1,null,{name}));
+    }
+    cameras.sort((a,b)=>a.m-b.m);
+    for(let i=1;i<cameras.length;i++){
+      const from=cameras[i-1].m,gap=cameras[i].m-from,intervals=Math.ceil(gap/120);
+      for(let j=1;j<intervals;j++)add('camera',Math.round(from+gap*j/intervals));
+    }
+
+    const fans=records.filter(r=>r.type==='fan').sort((a,b)=>a.m-b.m);
+    const groups=[];
+    for(const fan of fans){
+      const previous=groups.at(-1);
+      if(previous?.length===1 && fan.m-previous[0].m<=8)previous.push(fan);
+      else groups.push([fan]);
+    }
+    const anchors=[0,...groups.map(g=>g[0].m),length];
+    for(let i=1;i<anchors.length;i++){
+      const gap=anchors[i]-anchors[i-1],n=Math.ceil(gap/400);
+      for(let k=1;k<n;k++)groups.push([add('fan',Math.round(anchors[i-1]+k*gap/n),-1)]);
+    }
+    groups.sort((a,b)=>a[0].m-b[0].m);
+    groups.forEach((g,i)=>{
+      if(g.length===1)g.push(add('fan',g[0].m,-g[0].side));
+      g[1].side=-g[0].side;
+      for(const r of g)r.bankName='通风机组 '+String(i+1).padStart(2,'0');
+    });
+    const zoneCount=length>1000?2:1;
+    const centres=groups.slice(1).map((g,i)=>Math.round((groups[i][0].m+g[0].m)/2));
+    for(let i=0;i<zoneCount;i++){
+      const from=Math.round(i*length/zoneCount),to=Math.round((i+1)*length/zoneCount);
+      const midpoints=centres.filter(m=>m>from+20 && m<to-20);
+      const stationAt=f=>{
+        const goal=from+(to-from)*f;
+        return midpoints.reduce((best,m)=>Math.abs(goal-m)<Math.abs(goal-best)?m:best,midpoints[0]??Math.round(goal));
+      };
+      // Keep wall-mounted probes clear of passage openings and the adjacent fire cabinets.
+      const clearStation=m=>{
+        while(doors.some(door=>Math.abs(door-m)<3) ||
+          records.some(r=>r.type==='fire' && r.m>=m-1 && r.m<=m+3))m++;
+        return m;
+      };
+      const first=stationAt(.28),second=stationAt(.74);
+      const a=clearStation(first);
+      const b=clearStation(second===first?Math.round(from+.79*(to-from)):second);
+      add('co',a,1);add('vi',a,-1);add('vi',b,-1);
+      add('no2',a+2,1);add('no2',b+2,1);
+      if(wind.m<from||wind.m>=to){
+        const centre=stationAt(.5);
+        const nearby=[a,b].find(m=>Math.abs(m-centre)<5);
+        add('wind',clearStation((nearby??centre)+5),-1);
+      }
+    }
+    for(const r of records.filter(r=>['fan','sensor','co','vi','no2','wind'].includes(r.type))){
+      r.ventZone='通风分段 '+Math.min(zoneCount,Math.floor(r.m*zoneCount/length)+1);
+    }
+    for(const m of doors)add('smoke',m,-1,null,{name:'横通道感烟探测器'});
+    const fireZones=Math.ceil(length/75);
+    for(let i=0;i<fireZones;i++){
+      const from=Math.round(i*length/fireZones),to=Math.round((i+1)*length/fireZones);
+      add('videoFire',from+7,-1,null,{area:station(from)+'—'+station(to)});
+    }
     records.sort((a,b)=>a.m-b.m);
-    return {t,length,records,byCode:new Map(records.map(r=>[r.code,r])),segments,station,section};
+    return {t,length,driveStart,driveEnd,roadMargin,records,byCode:new Map(records.map(r=>[r.code,r])),segments,station,section};
   }
   const api={create,types,layerNames,rules};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.TunnelLayout=api;

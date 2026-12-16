@@ -566,7 +566,7 @@
           if (source.params[key]) target[key] = source.params[key];
         }
       }
-      const bore = D.tunnelOf(dev.km);
+      const bore = D.TUNNELS.find(t => dev.place?.includes(t.name)) || D.tunnelOf(dev.km);
       if (bore && dev.cat !== 'room' && !dev.place?.includes('机房')) {
         Object.assign(target,{mode:'tunnel',scene:bore.id});
       }
