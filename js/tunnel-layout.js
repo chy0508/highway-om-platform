@@ -121,7 +121,8 @@
       add(type,m,byCabinet?-1:1,d);
     }
     const stoppingSight=75,clearance=5; // Project parameters: level, single-direction two-lane approach.
-    const driveStart=-245,driveEnd=length+150,roadMargin=275;
+    // Keep the full approach seekable for equipment inspections, but start each ride near the portal.
+    const driveStart=-245,playbackStart=-45,driveEnd=length+150,roadMargin=275;
     const portal=(type,m,side,name,extra={})=>add(type,m,side,null,{name,outdoor:true,...extra});
     portal('message',-215,0,'入口可变信息标志',{basis:'入口前 200～300 m 的预告信息发布位置（7.3.5）。'});
     portal('camera',-120,1,'入口全景云台摄像机',{basis:'洞口外 120 m，观察入口和引道（7.2.5、7.2.6）。'});
@@ -207,7 +208,7 @@
       if(open)r.eventId=open.id;
       else if(linked.length && r.type==='lamp')r.status='online';
     }
-    return {t,length,driveStart,driveEnd,roadMargin,records,byCode:new Map(records.map(r=>[r.code,r])),segments,station,section};
+    return {t,length,driveStart,playbackStart,driveEnd,roadMargin,records,byCode:new Map(records.map(r=>[r.code,r])),segments,station,section};
   }
   const api={create,types,layerNames,rules,faultStops};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.TunnelLayout=api;

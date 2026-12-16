@@ -41,7 +41,7 @@
   }
   function makeInterior(twin,layout){
     const scene=new T.Scene(),camera=new T.PerspectiveCamera(64,1,.09,620);
-    const {length,roadMargin,driveStart,driveEnd}=layout;
+    const {length,roadMargin,driveStart,playbackStart,driveEnd}=layout;
     const materials=new Map(),batches=new Map(),textures=new Set(),pickable=[], groups=new Map();
     const bounds=new Map(), pieceBounds=new T.Box3(), alertSprites=[], rotors=[];
     const focusMarker=document.createElement('div');
@@ -52,7 +52,7 @@
     const curve=m=>14*(1-Math.cos(2*PI*m/length));
     const slope=m=>14*2*PI/length*Math.sin(2*PI*m/length);
     const cameraAim=new T.Vector3();
-    let distance=driveStart, playing=false,active=false,speed=60,trafficCount=-1,onFrame,lastHud=-Infinity,lastPlaying,endNotified=false;
+    let distance=playbackStart, playing=false,active=false,speed=60,trafficCount=-1,onFrame,lastHud=-Infinity,lastPlaying,endNotified=false;
     function group(key){
       if(!groups.has(key)){const node=new T.Group();groups.set(key,node);scene.add(node);}
       return groups.get(key);
@@ -118,16 +118,17 @@
     const wall=surface('wall'),asphalt=surface('road'),arch=surface('arch');
     const hazard=painted(128,64,(g,w,h)=>{g.fillStyle='#e8ae39';g.fillRect(0,0,w,h);g.fillStyle='#252c30';for(let x=-64;x<150;x+=64){g.beginPath();g.moveTo(x,0);g.lineTo(x+30,0);g.lineTo(x+62,h);g.lineTo(x+32,h);g.fill();}},true);
     const arc=Array.from({length:33},(_,i)=>{const angle=PI*i/32;return [5.7*Math.cos(angle),2.85+4.5*Math.sin(angle),i/32];});
-    loft(arc,0,length,9,arch,0xffffff,true);
+    // Extend the lining through the thickness of the stone portal.
+    loft(arc,-.32,length+.32,9,arch,0xffffff,true);
     loft([[-4.5,0,0],[4.5,0,1]],-roadMargin,length+roadMargin,10,asphalt,0xffffff,true);
     for(const side of [-1,1]){
       const wallProfile=[[5.7*side,.25,0],[5.7*side,2.85,1]];
-      let from=0;
+      let from=-.32;
       if(side<0)for(const door of layout.records.filter(r=>r.type==='door')){
         loft(wallProfile,from,door.m-1.3,8,wall,0xffffff,true);
         from=door.m+1.3;
       }
-      loft(wallProfile,from,length,8,wall,0xffffff,true);
+      loft(wallProfile,from,length+.32,8,wall,0xffffff,true);
       loft([[4.5*side,.25,0],[5.7*side,.25,1]],-32,length+32,8,null,0x778184,true);
       loft([[4.5*side,0,0],[4.5*side,.255,1]],-32,length+32,1,hazard,0xffffff,true);
       loft([[4.15*side,.012,0],[4.27*side,.012,1]],-roadMargin,length+roadMargin,8,null,0xd4d9d6,true);
@@ -229,6 +230,10 @@
         case 'alarm':
           box(m+.88,1.67,z,.19,.24,.17,0xe74b3e,r);break;
         case 'phone':
+          if(m<0||m>length){
+            box(m,.57,z,.2,.65,.2,0x636e71,r);
+            box(m,.29,z,.58,.08,.41,0x47575c,r);
+          }
           box(m,1.52,z,.71,1.37,.46,0xf2a73a,r);
           panel(r,'phone','SOS','紧急电话','#e7a83d','#222c32',m,1.59,z-.245,.63,1.02,PI);break;
         case 'sensor':case 'vi':case 'co':case 'no2':case 'wind':{
@@ -320,7 +325,6 @@
       map.anisotropy=4;textures.add(map);return map;
     }
     const stone=new T.MeshStandardMaterial({map:localTexture('network-portal-stone.png'),roughness:.95,side:T.DoubleSide});
-    const grass=new T.MeshStandardMaterial({map:localTexture('network-ground-grass.png',20,36),roughness:1});
     const sky=new T.Mesh(new T.SphereGeometry(445,32,16),new T.MeshBasicMaterial({
       map:localTexture('network-day-sky.png'),side:T.BackSide,fog:false,depthWrite:false
     }));
@@ -348,21 +352,23 @@
       }
       face(m+outer*3,8.36,0,4.3,.92,graphic('portal','#344343','#f9d277',layout.t.name),m===0?-PI/2:PI/2);
     }
-    const outside=mat(0x51694b,true),mound=new T.IcosahedronGeometry(1,1);
-    for(const m of [-roadMargin/2,length+roadMargin/2]){
-      stamp(unit,grass,m,-.27,0,roadMargin+18,.38,330);
-      for(let i=0;i<48;i++){const sign=i%2?1:-1,d=(i*37%91)-45;
-        stamp(mound,outside,m+d,2,sign*(17+i*7%69),7+i%13,4+i%7,8+i%11);}
-    }
-    // Portal approaches have their own roadside furniture and vegetation at driver scale.
-    const crown=new T.IcosahedronGeometry(1,1);
-    const foliage=[0x395f39,0x507449,0x64824f].map(color=>mat(color,true));
+    const approaches=TunnelApproach.create(layout,curve,localTexture);
+    scene.add(approaches.group);
     for(const end of [0,length]){
       const away=end===0?-1:1;
-      for(let i=0;i<Math.floor(roadMargin/5);i++)for(const side of [-1,1]){
-        const m=end+away*(i*5+1),z=side*(12+(i*17%25)),height=3+(i%5)*.46;
-        box(m,height*.36,z,.23,height*.72,.25,0x675c4c);
-        stamp(crown,foliage[i%3],m,height*.78,z,1.45+i%3*.28,height*.46,1.55);
+      box(end+away*.18,9.17,0,.78,.24,26.5,0xb5b7ad);
+      for(const side of [-1,1]){
+        box(end+away*32,.075,side*5.1,.1,.35,1.2,0x7f8887);
+        const a=end+away*8,b=end+away*roadMargin;
+        const rail=[[5.52,.51],[5.43,.59],[5.51,.67],[5.43,.75],[5.52,.83]];
+        for(let j=0;j<rail.length-1;j++){
+          const profile=rail.slice(j,j+2).map(([r,y],i)=>[side*r,y,i]);
+          loft(profile,Math.min(a,b),Math.max(a,b),4,null,j%2?0x98a7ad:0x39494d,false);
+        }
+        for(let d=8;d<=roadMargin;d+=4){
+          box(end+away*d,.39,side*5.59,.13,1,.16,0x89969b);
+          if(d%12===0)box(end+away*d,.92,side*5.59,.15,.12,.16,0xffcd54);
+        }
       }
       for(let d=12;d<roadMargin;d+=26){
         const m=end+away*d;
@@ -388,13 +394,15 @@
     const fleet=TwinTraffic.create(scene,path,capacity,{lanes:[-1.95],directionAt:()=>1});
     const trafficSeed=DB.rng('driver-'+layout.t.id);
     let initialPhase=true;
-    fleet.randomize(()=>{if(initialPhase){initialPhase=false;return (driveStart+35-length/2+2*extent)/(2*extent);}return trafficSeed();});
+    fleet.randomize(()=>{if(initialPhase){initialPhase=false;return (playbackStart+18-length/2+2*extent)/(2*extent);}return trafficSeed();});
     const ray=new T.Raycaster(),pointer=new T.Vector2();
     function frame(dt=0){
       if(!active)return;
       if(playing)distance=Math.min(driveEnd,distance+dt*speed/3.6);
       const night=twin.time==='night',bg=night?0x263446:0xc9dbe0;
       if(!scene.background){scene.background=new T.Color(bg);scene.fog=new T.Fog(bg,180,570);}
+      const outside=T.MathUtils.smoothstep(Math.max(-distance,distance-length),0,32);
+      scene.fog.near=180-150*outside;scene.fog.far=570-245*outside;
       scene.background.setHex(bg);scene.fog.color.setHex(distance>=0&&distance<length?0x77786f:bg);
       for(const [key,node] of groups)node.visible=key==='shell'||twin.equip[key]!==false;
       const count=Math.round(capacity*Math.min(1,twin.traffic/48));
@@ -402,6 +410,7 @@
       fleet.advance(dt);
       if(camera.aspect!==twin.camera.aspect){camera.aspect=twin.camera.aspect;camera.updateProjectionMatrix();}
       camera.position.set(distance,1.58,curve(distance)+1.9);
+      approaches.update(distance);
       sky.visible=!night&&(distance<150||distance>length-160);
       if(sky.visible)sky.position.copy(camera.position);
       cameraAim.set(distance+24,1.62,curve(distance+24)+1.9);
@@ -440,8 +449,8 @@
     let inspecting=null;
     function seek(m,rec=null){distance=T.MathUtils.clamp(m,driveStart,driveEnd);inspecting=rec;endNotified=false;lastHud=-Infinity;}
     return {layout,get active(){return active;},get playing(){return playing;},get distance(){return distance;},get inspected(){return inspecting;},get speed(){return speed;},set speed(v){speed=v;},
-      enter(play,callback){onFrame=callback;active=true;playing=play;if(endNotified)seek(driveStart);frame();},
-      play(on){if(on&&endNotified)seek(driveStart);playing=on;if(on)inspecting=null;frame();},
+      enter(play,callback){onFrame=callback;active=true;playing=play;if(endNotified)seek(playbackStart);frame();},
+      play(on){if(on&&endNotified)seek(playbackStart);playing=on;if(on)inspecting=null;frame();},
       seek(m){seek(m);frame();},inspect(rec){
         if(!bounds.has(rec.code))return;
         playing=false;seek(rec.m-(rec.type==='fan'?9:5),rec);
@@ -449,14 +458,23 @@
         focusLabel.textContent=DB.STATUS[rec.status].name+' · '+rec.name+' '+rec.code+' · '+rec.detail;
         frame();
       },
-      leave(){active=false;playing=false;inspecting=null;focusMarker.hidden=true;seek(driveStart);},
+      leave(){active=false;playing=false;inspecting=null;focusMarker.hidden=true;seek(playbackStart);},
       pick(ev){const r=twin.renderer.domElement.getBoundingClientRect();pointer.set((ev.clientX-r.left)/r.width*2-1,1-(ev.clientY-r.top)/r.height*2);ray.setFromCamera(pointer,camera);ray.far=90;
         ray.camera=camera;
         const hit=ray.intersectObjects(pickable.filter(mesh=>mesh.visible&&mesh.parent.visible),false)
           .find(h=>h.object.userData.record||h.object.userData.records?.[h.instanceId]);
         return hit?{userData:hit.object.userData.record||hit.object.userData.records[hit.instanceId]}:null;},
-      frame,randomize(){fleet.randomize(DB.rng('driver-'+Date.now()));},dispose(){const geometries=new Set(),mats=new Set();scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)mats.add(o.material);if(o.isInstancedMesh)o.dispose?.();});
-        focusMarker.remove();geometries.forEach(g=>g.dispose());mats.forEach(m=>m.dispose());textures.forEach(tex=>tex.dispose());}
+      frame,randomize(){fleet.randomize(DB.rng('driver-'+Date.now()));},dispose(){
+        const geometries=new Set(),mats=new Set();
+        scene.traverse(o=>{
+          if(o.geometry)geometries.add(o.geometry);
+          if(o.material)for(const m of [o.material].flat())mats.add(m);
+          if(o.isInstancedMesh)o.dispose?.();
+        });
+        focusMarker.remove();geometries.forEach(g=>g.dispose());
+        mats.forEach(m=>{if(m.map)textures.add(m.map);m.dispose();});
+        textures.forEach(tex=>tex.dispose());
+      }
     };
   }
   window.TunnelInterior={create:makeInterior};

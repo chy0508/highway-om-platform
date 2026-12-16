@@ -58,6 +58,8 @@ for(const tunnel of TUNNELS) test(tunnel.name+' 漫游异常按里程和关联�
 for(const tunnel of TUNNELS) test(tunnel.name+' 洞口、监控、通风及火灾探测覆盖',()=>{
   const layout=create(tunnel,devices);
   const ofType=type=>layout.records.filter(r=>r.type===type);
+  assert.equal(layout.playbackStart,-45);
+  assert.ok(layout.records.filter(r=>r.outdoor && r.m<0).every(r=>r.m-5>=layout.driveStart));
   for(const r of layout.records) assert.ok(r.m>=layout.driveStart && r.m<=layout.driveEnd,r.code);
   assert.ok(layout.roadMargin>=-layout.driveStart && layout.roadMargin>=layout.driveEnd-layout.length);
   const outside=ofType('camera').filter(r=>r.outdoor);
