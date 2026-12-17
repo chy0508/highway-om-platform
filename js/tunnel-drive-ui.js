@@ -72,6 +72,14 @@
       ahead.hidden = !next;
       if(next) ahead.textContent = '前方 '+Math.round(next.m-m)+' m · '+next.name+' '+DB.STATUS[next.status].name+' · '+next.code;
     }
+    function faultBetween(from,to) {
+      if(lastStop>=0 && from>stops[lastStop].at(-1).m)lastStop=-1;
+      return stops.filter((stop,index)=>index!==lastStop)
+        .map(stop=>stop.filter(record=>getTwin().equip[record.group]!==false)
+          .sort((a,b)=>a.m-b.m)[0])
+        .filter(record=>record && record.m>from && record.m<=to)
+        .sort((a,b)=>a.m-b.m)[0]||null;
+    }
     return {
       open() {
         const {layout} = getTwin().drive;
@@ -104,7 +112,7 @@
         lastSection = lastState = null;
         speed.value = String(getTwin().drive.speed); refreshFaults(); panel.hidden = false;
       },
-      close() { clear(); panel.hidden = true; stateChange('idle'); }, refreshFaults,
+      close() { clear(); panel.hidden = true; stateChange('idle'); }, refreshFaults, faultBetween,
       groupFor(record) { return stops.find(stop=>stop.includes(record)) || []; },
       frame(m, playing, ended) {
         const layout = getTwin().boreLayout;

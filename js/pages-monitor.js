@@ -505,8 +505,20 @@
       const overlayButtons = Array.from(box.querySelectorAll('[data-gis-overlay]'));
       const driveUI = mode === 'tunnel' && TunnelDriveUI.mount(box.querySelector('.bore-drive'),
         () => twin, showInfo, () => info.classList.remove('show'), reflectTour);
+      let driveKeyAbort;
       let savedOverlays;
       function onDriveOpen() {
+        driveKeyAbort?.abort();
+        driveKeyAbort = new AbortController();
+        document.addEventListener('keydown', event => {
+          const target=event.target;
+          if(event.code!=='Space' || !twin?.drive?.active ||
+            target.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName) ||
+            document.querySelector('#drawer.show,#modal-mask.show'))return;
+          event.preventDefault();
+          if(twin.drive.playing)twin.pauseTour();
+          else{info.classList.remove('show');twin.drive.play(true);}
+        }, {signal:driveKeyAbort.signal});
         if (screen) {
           const state = U.cockpitPanelState();
           savedOverlays = {lists:state.lists, controls:state.controls, environment:state.environment};
@@ -516,6 +528,7 @@
         driveUI.open();
       }
       function onDriveClose() {
+        driveKeyAbort?.abort();driveKeyAbort=null;
         driveUI.close();
         if (savedOverlays) {
           Object.assign(U.cockpitPanelState(), savedOverlays); savedOverlays = null;
@@ -1229,6 +1242,8 @@
           twin = new Twin.Twin(box, {
             mode, sceneKey, onSelect, terrain, onRoomView,
             onDriveOpen, onDriveClose, onDriveFrame: driveUI?.frame,
+            onDriveFault: driveUI ? (from,to) => driveUI.faultBetween(from,to) : undefined,
+            onDriveFaultStop: driveUI ? showInfo : undefined,
             onTelemetry: (s, h) => renderTelemetry(s, h),
             time: el.querySelector('#ctl-time .seg.on').dataset.t,
             focus: sceneFocus() || null

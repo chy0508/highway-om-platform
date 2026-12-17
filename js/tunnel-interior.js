@@ -398,7 +398,17 @@
     const ray=new T.Raycaster(),pointer=new T.Vector2();
     function frame(dt=0){
       if(!active)return;
-      if(playing)distance=Math.min(driveEnd,distance+dt*speed/3.6);
+      if(playing){
+        const next=Math.min(driveEnd,distance+dt*speed/3.6);
+        const fault=twin.opts.onDriveFault?.(distance,next);
+        if(fault){
+          distance=Math.max(distance,fault.m-(fault.type==='fan'?9:5));
+          inspecting=fault;playing=false;
+          focusMarker.dataset.status=fault.status;
+          focusLabel.textContent=DB.STATUS[fault.status].name+' · '+fault.name+' '+fault.code+' · '+fault.detail;
+          twin.opts.onDriveFaultStop?.(fault);
+        }else distance=next;
+      }
       const night=twin.time==='night',bg=night?0x263446:0xc9dbe0;
       if(!scene.background){scene.background=new T.Color(bg);scene.fog=new T.Fog(bg,180,570);}
       const outside=T.MathUtils.smoothstep(Math.max(-distance,distance-length),0,32);
