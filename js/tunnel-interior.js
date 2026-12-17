@@ -403,7 +403,7 @@
         const next=Math.min(driveEnd,distance+dt*speed/3.6);
         const fault=twin.opts.onDriveFault?.(distance,next);
         if(fault){
-          distance=Math.max(distance,fault.m-16);
+          distance=Math.max(distance,fault.m-6);
           autoFault=true;
           inspecting=fault;playing=false;
           focusMarker.dataset.status=fault.status;
@@ -421,13 +421,13 @@
       if(count!==trafficCount){fleet.setCount(count);trafficCount=count;}
       fleet.advance(dt);
       if(camera.aspect!==twin.camera.aspect){camera.aspect=twin.camera.aspect;camera.updateProjectionMatrix();}
-      camera.position.set(distance,1.58,curve(distance)+1.9);
+      camera.position.set(distance,1.58,curve(distance)+1.9+(autoFault?Math.sign(inspecting?.side||0)*.65:0));
       approaches.update(distance);
       sky.visible=!night&&(distance<150||distance>length-160);
       if(sky.visible)sky.position.copy(camera.position);
-      const lookAhead=autoFault?20:24;
+      const lookAhead=autoFault?12:24;
       cameraAim.set(distance+lookAhead,1.62,curve(distance+lookAhead)+1.9);
-      camera.fov=inspecting&&!autoFault?44:64;
+      camera.fov=inspecting&&!autoFault?44:autoFault?60:64;
       if(camera.fov!==camera.userData.lastFov){camera.updateProjectionMatrix();camera.userData.lastFov=camera.fov;}
       if(inspecting&&!autoFault){
         const center=bounds.get(inspecting.code).getCenter(cameraAim);
