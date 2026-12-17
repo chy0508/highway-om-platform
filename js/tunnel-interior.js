@@ -53,6 +53,7 @@
     const slope=m=>14*2*PI/length*Math.sin(2*PI*m/length);
     const cameraAim=new T.Vector3();
     let distance=playbackStart, playing=false,active=false,speed=60,trafficCount=-1,onFrame,lastHud=-Infinity,lastPlaying,endNotified=false;
+    let autoFault=false;
     function group(key){
       if(!groups.has(key)){const node=new T.Group();groups.set(key,node);scene.add(node);}
       return groups.get(key);
@@ -402,7 +403,8 @@
         const next=Math.min(driveEnd,distance+dt*speed/3.6);
         const fault=twin.opts.onDriveFault?.(distance,next);
         if(fault){
-          distance=Math.max(distance,fault.m-(fault.type==='fan'?9:5));
+          distance=Math.max(distance,fault.m-16);
+          autoFault=true;
           inspecting=fault;playing=false;
           focusMarker.dataset.status=fault.status;
           focusLabel.textContent=DB.STATUS[fault.status].name+' · '+fault.name+' '+fault.code+' · '+fault.detail;
@@ -423,10 +425,11 @@
       approaches.update(distance);
       sky.visible=!night&&(distance<150||distance>length-160);
       if(sky.visible)sky.position.copy(camera.position);
-      cameraAim.set(distance+24,1.62,curve(distance+24)+1.9);
-      camera.fov=inspecting?44:64;
+      const lookAhead=autoFault?20:24;
+      cameraAim.set(distance+lookAhead,1.62,curve(distance+lookAhead)+1.9);
+      camera.fov=inspecting&&!autoFault?44:64;
       if(camera.fov!==camera.userData.lastFov){camera.updateProjectionMatrix();camera.userData.lastFov=camera.fov;}
-      if(inspecting){
+      if(inspecting&&!autoFault){
         const center=bounds.get(inspecting.code).getCenter(cameraAim);
         camera.position.z=curve(distance)+T.MathUtils.clamp(center.z-curve(inspecting.m),-2.75,2.75);
       }
@@ -457,10 +460,10 @@
       Object.assign(focusMarker.style,{left:geometry[0]+'px',top:geometry[1]+'px',width:geometry[2]+'px',height:geometry[3]+'px'});
     }
     let inspecting=null;
-    function seek(m,rec=null){distance=T.MathUtils.clamp(m,driveStart,driveEnd);inspecting=rec;endNotified=false;lastHud=-Infinity;}
+    function seek(m,rec=null){distance=T.MathUtils.clamp(m,driveStart,driveEnd);inspecting=rec;autoFault=false;endNotified=false;lastHud=-Infinity;}
     return {layout,get active(){return active;},get playing(){return playing;},get distance(){return distance;},get inspected(){return inspecting;},get speed(){return speed;},set speed(v){speed=v;},
       enter(play,callback){onFrame=callback;active=true;playing=play;if(endNotified)seek(playbackStart);frame();},
-      play(on){if(on&&endNotified)seek(playbackStart);playing=on;if(on)inspecting=null;frame();},
+      play(on){if(on&&endNotified)seek(playbackStart);playing=on;if(on){inspecting=null;autoFault=false;}frame();},
       seek(m){seek(m);frame();},inspect(rec){
         if(!bounds.has(rec.code))return;
         playing=false;seek(rec.m-(rec.type==='fan'?9:5),rec);
